@@ -52,3 +52,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Sensitive headers are redacted by default; request bodies are truncated for
   agent context safety.
 - No cloud service and no API keys are required.
+
+## [1.0.0] - 2026-09-12
+
+Initial release: local webhook inspector with GitHub/Stripe/Slack HMAC,
+Discord PING ACK, localhost-only replay, optional JSON persistence, and
+Docker Compose support.
