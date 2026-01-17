@@ -9,6 +9,12 @@ from fastapi import Body, FastAPI, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 
+from .audit import (
+    AUDIT_BUFFER_SIZE,
+    ReplayAudit,
+    ReplayLimiter,
+    resolve_replay_rate_limit,
+)
 from .diff import diff_requests
 from .openapi import Operation, match_operation, operations
 from .presets import ReplayPreset
@@ -23,6 +29,7 @@ HTTP_METHOD_RE = re.compile(r"^[!#$%&'*+\-.^_`|~0-9A-Za-z]{1,32}$")
 MAX_BODY = 1_000_000
 DEFAULT_LIMIT = 100
 MAX_LIMIT = 500
+DEFAULT_AUDIT_LIMIT = 50
 
 
 class Hub:
@@ -69,6 +76,7 @@ def create_app(
     openapi_spec: dict[str, Any] | None = None,
     openapi_base_url: str | None = None,
     replay_presets: list[ReplayPreset] | None = None,
+    replay_rate_limit: int | None = None,
 ) -> FastAPI:
     store = store or MemoryStore()
     secrets = secrets or {}
@@ -84,6 +92,9 @@ def create_app(
     app.state.token = token
     app.state.openapi_operations = openapi_operations
     app.state.replay_presets = presets
+    replay_limit = resolve_replay_rate_limit(replay_rate_limit)
+    app.state.replay_limiter = ReplayLimiter(replay_limit)
+    app.state.replay_audit = ReplayAudit()
 
     if STATIC.exists():
         app.mount("/static", StaticFiles(directory=STATIC), name="static")
@@ -247,16 +258,49 @@ def create_app(
             return JSONResponse({"error": "target must be a string"}, status_code=400)
         if not target:
             return JSONResponse({"error": "target required"}, status_code=400)
-        result = replay(
-            record,
-            target,
-            allow_remote=allow_remote_replay,
-            extra_headers=extra_headers,
-        )
+        limiter: ReplayLimiter = app.state.replay_limiter
+        audit: ReplayAudit = app.state.replay_audit
+        allowed, retry_after = limiter.acquire()
+        if not allowed:
+            audit.record(bin_id, target, 429)
+            return JSONResponse(
+                {
+                    "error": "replay rate limit exceeded",
+                    "limit": limiter.limit,
+                    "retry_after": retry_after,
+                },
+                status_code=429,
+                headers={"Retry-After": str(retry_after)},
+            )
+        status = 0
+        try:
+            result = replay(
+                record,
+                target,
+                allow_remote=allow_remote_replay,
+                extra_headers=extra_headers,
+            )
+            status = int(result.get("status") or 0)
+        finally:
+            audit.record(bin_id, target, status)
         if preset is not None:
             result["preset"] = preset.name
             result["signed"] = preset.sign
         return JSONResponse(result)
+
+    @app.get("/api/replay-audit")
+    async def replay_audit(limit: str | None = None) -> Response:
+        if limit is None:
+            max_items = DEFAULT_AUDIT_LIMIT
+        else:
+            try:
+                max_items = int(limit)
+            except ValueError:
+                return JSONResponse({"error": "limit must be an integer"}, status_code=400)
+            if max_items < 1:
+                return JSONResponse({"error": "limit must be >= 1"}, status_code=400)
+        max_items = min(max_items, AUDIT_BUFFER_SIZE)
+        return {"entries": app.state.replay_audit.recent(max_items)}
 
     @app.websocket("/ws")
     async def ws_feed(ws: WebSocket) -> None:
