@@ -243,7 +243,7 @@ hookyard **resolves DNS** and checks every address:
 - link-local, unspecified (`0.0.0.0`), multicast, reserved — blocked
 - `169.254.169.254` and GCP metadata hostnames — blocked **even with** `--allow-remote-replay`
 
-`--allow-remote-replay` only unlocks public unicast IPs. Hop-by-hop headers (`Host`, `Content-Length`, `Connection`, …) are stripped.
+`--allow-remote-replay` only unlocks public unicast IPs. Hop-by-hop headers (`Host`, `Content-Length`, `Connection`, …) are stripped. The address of the socket that was actually connected is checked too (before TLS), so a DNS-rebinding host cannot slip past the resolution-time check, and environment proxies are ignored for replay.
 
 Replay is rate limited and audited:
 
