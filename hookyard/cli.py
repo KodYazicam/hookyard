@@ -143,7 +143,11 @@ def _archive_command(command: str, argv: list[str]) -> int:
     from .persist import JsonFileStore
 
     if command == "export":
-        store = JsonFileStore(args.data_file)
+        try:
+            store = JsonFileStore(args.data_file)
+        except ValueError as error:
+            print(f"error: {error}", file=sys.stderr)
+            return 2
         if args.bin not in store.bins():
             print(
                 f"error: bin {args.bin!r} not found in {args.data_file}",
@@ -167,8 +171,8 @@ def _archive_command(command: str, argv: list[str]) -> int:
     except ArchiveError as error:
         print(f"error: {error}", file=sys.stderr)
         return 2
-    store = JsonFileStore(args.data_file)
     try:
+        store = JsonFileStore(args.data_file)
         imported = import_archive(store, loaded, rename=args.rename)
     except (ArchiveError, ValueError) as error:
         print(f"error: {error}", file=sys.stderr)
@@ -302,15 +306,19 @@ def main(argv: list[str] | None = None) -> int:
             print(f"error: {error}", file=sys.stderr)
             return 2
 
-    store = (
-        JsonFileStore(
-            args.data_file,
-            max_bins=max_bins,
-            max_age_days=max_age_days,
+    try:
+        store = (
+            JsonFileStore(
+                args.data_file,
+                max_bins=max_bins,
+                max_age_days=max_age_days,
+            )
+            if args.data_file
+            else MemoryStore(max_bins=max_bins, max_age_days=max_age_days)
         )
-        if args.data_file
-        else MemoryStore(max_bins=max_bins, max_age_days=max_age_days)
-    )
+    except ValueError as error:
+        print(f"error: {error}", file=sys.stderr)
+        return 2
     token = args.token or None
     app = create_app(
         store=store,

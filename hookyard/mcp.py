@@ -215,7 +215,10 @@ def export_bin(
     headers and bodies, so treat it as sensitive.
     """
     path = _archive_data_file(data_file)
-    store = JsonFileStore(path)
+    try:
+        store = JsonFileStore(path)
+    except ValueError as error:
+        raise RuntimeError(str(error)) from error
     if bin_id not in store.bins():
         raise RuntimeError(f"bin {bin_id!r} not found in {path}")
     records = store.list(bin_id, limit=store.limit)
@@ -256,8 +259,8 @@ def import_bin(
         loaded = load_archive(archive_path)
     except ArchiveError as error:
         raise RuntimeError(str(error)) from error
-    store = JsonFileStore(path)
     try:
+        store = JsonFileStore(path)
         imported = import_archive(store, loaded, rename=rename)
     except (ArchiveError, ValueError) as error:
         raise RuntimeError(str(error)) from error

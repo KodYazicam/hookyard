@@ -520,7 +520,7 @@ Full policy: [SECURITY.md](./SECURITY.md).
 
 **Is this webhook.site?** Same idea, local, with provider HMAC built in.
 
-**Does it persist to disk?** Only with `--data-file` / `HOOKYARD_DATA_FILE`. Default is memory. Use `--max-bins` / `--max-age-days` to bound a long-lived file.
+**Does it persist to disk?** Only with `--data-file` / `HOOKYARD_DATA_FILE`. Default is memory. Use `--max-bins` / `--max-age-days` to bound a long-lived file. If the file exists but is not valid JSON, hookyard reports an error instead of overwriting it.
 
 **HTTPS?** Terminate TLS on the tunnel / reverse proxy.
 
