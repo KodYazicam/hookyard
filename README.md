@@ -38,6 +38,7 @@ Catch URLs (`/b/{bin}`) stay public so vendors can POST. The UI and `/api/*` can
 - [Quick start](#quick-start)
 - [Bins and URLs](#bins-and-urls)
 - [Retention policy](#retention-policy)
+- [Pin bins](#pin-bins)
 - [Prune stored bins](#prune-stored-bins)
 - [Portable bin archives](#portable-bin-archives)
 - [Token auth](#token-auth)
@@ -138,12 +139,35 @@ hookyard --data-file ./hookyard.json --max-bins 20 --max-age-days 7
 - Cleanup runs when the data file is opened and after each capture. The file is
   rewritten once through the existing temporary-file + atomic-replace path, so
   pruning never leaves partial JSON.
-- There is no pin/protected marker in the data file today; retention is
-  strictly by count and age.
+- Pinned bins are never removed, by count or by age (see [Pin bins](#pin-bins)).
+  They still count toward `--max-bins`, so pinning can leave fewer slots for
+  the rest; if every bin is pinned, nothing is removed.
 - Both options are off by default. Zero, negative, and non-numeric values fail
   at startup.
 - The inspector, `hookyard prune`, and the MCP `prune_bins` tool share these
   settings. Archive export/import do not prune as a side effect.
+
+## Pin bins
+
+Mark a bin as pinned when retention must not delete it:
+
+```bash
+# offline, against a data file:
+hookyard pin demo --data-file ./hookyard.json
+hookyard pin demo --unpin --data-file ./hookyard.json
+```
+
+- The UI has a **Pin/Pinned** toggle for the open bin.
+- `GET /api/bins` returns `{"bins": [...], "pinned": [...]}`;
+  `PUT /api/bins/{id}/pin` with `{"pinned": true|false}` toggles one bin
+  (an empty body pins; an unknown bin is `404`).
+- MCP clients can call `pin_bin` with `bin_id` and `pinned`.
+- Pins live in the data file as a top-level `"pinned"` array next to `"bins"`.
+  A data file without it loads with no pins. A malformed `"pinned"` value is
+  reported as an error instead of being silently dropped.
+- Pins are local protection, not bin content: portable archives do not carry
+  them. Clearing a bin's requests keeps its pin.
+- `hookyard prune` prints pinned bins that were kept.
 
 ## Prune stored bins
 
@@ -328,7 +352,8 @@ suggest replay targets, and list presets. It cannot clear an individual bin.
 `export_bin` writes a portable archive file; `import_bin` validates an archive
 and writes it to the data file named by `HOOKYARD_DATA_FILE` (the same file the
 inspector uses with `--data-file`). `prune_bins` applies `HOOKYARD_MAX_BINS` /
-`HOOKYARD_MAX_AGE_DAYS`; pass `dry_run: true` to preview. `replay_request` is
+`HOOKYARD_MAX_AGE_DAYS`; pass `dry_run: true` to preview. `pin_bin` toggles the
+retention protection of one bin. `replay_request` is
 only registered when you opt in with `HOOKYARD_MCP_ALLOW_REPLAY=1`; it still
 goes through the inspector's SSRF and redirect checks and shares the same
 replay limiter and audit trail. A `429` is surfaced to the agent as an error
@@ -356,6 +381,7 @@ hookyard mcp
 | `get_request` | Read one request with headers, body, and signature results. |
 | `suggest_replay` | Match the request to the loaded OpenAPI spec and suggest a target. |
 | `list_presets` | List replay presets (names, targets, providers; no secrets). |
+| `pin_bin` | Pin or unpin a bin so retention keeps it. |
 | `export_bin` | Write one bin to a portable, versioned JSON archive. Requires `HOOKYARD_DATA_FILE`. |
 | `import_bin` | Import an archive; `rename: true` resolves an existing bin name. Requires `HOOKYARD_DATA_FILE`. |
 | `prune_bins` | Apply retention; `dry_run: true` previews. Requires `HOOKYARD_DATA_FILE`. |
@@ -363,7 +389,8 @@ hookyard mcp
 
 `import_bin` and `prune_bins` write directly to `HOOKYARD_DATA_FILE`. Avoid
 writing while another inspector is actively capturing to the same file, or the
-last writer wins.
+last writer wins. `pin_bin` goes through the running inspector instead, so it
+does not have that race.
 
 Example client configuration:
 
@@ -437,6 +464,7 @@ hookyard --host 127.0.0.1 --port 4242 \
 export <bin> -o PATH     write a portable archive of one bin (needs --data-file)
 import PATH [--rename]   import an archive (needs --data-file)
 prune [--dry-run]        apply retention to a data file (needs --data-file)
+pin <bin> [--unpin]      protect a bin from retention (needs --data-file)
 ```
 
 ## kodyaz umbrella CLI
@@ -458,7 +486,8 @@ kodyaz openapi ./openapi.json --json > operations.json
 | Method | Path | Body / notes |
 | --- | --- | --- |
 | POST | `/api/bins` | `{ "id": "demo" }` optional; random id if omitted |
-| GET | `/api/bins` | list bin ids |
+| GET | `/api/bins` | `{ "bins": [...], "pinned": [...] }` |
+| PUT | `/api/bins/{id}/pin` | `{ "pinned": true\|false }` (empty body pins; `404` for an unknown bin) |
 | GET | `/api/presets` | replay presets (name, target, sign; no secrets) |
 | GET | `/api/bins/{id}` | recent requests; optional `q`, `method`, and `limit` filters |
 | GET | `/api/bins/{id}/{req}` | one request + `pretty` JSON |

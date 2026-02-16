@@ -98,6 +98,7 @@ def prune_data_file(
     configured = checked_bins is not None or checked_age is not None
 
     removed: list[str] = []
+    pinned: list[str] = []
     if path.exists():
         store = JsonFileStore(path)
         store.configure_retention(
@@ -106,6 +107,7 @@ def prune_data_file(
         removed = (
             store.preview_prune() if dry_run else store.prune()
         )
+        pinned = store.pinned_bins()
 
     return {
         "ok": True,
@@ -116,4 +118,5 @@ def prune_data_file(
         "max_age_days": checked_age,
         "removed": len(removed),
         "bins": removed,
+        "pinned": pinned,
     }

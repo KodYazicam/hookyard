@@ -5,10 +5,12 @@ const urlEl = document.getElementById("url");
 const searchEl = document.getElementById("search");
 const methodEl = document.getElementById("method");
 const emptyEl = document.getElementById("empty");
+const pinEl = document.getElementById("pin");
 
 let selectedId = null;
 let selectedPreset = null;
 let presets = [];
+let pinnedBins = new Set();
 let currentItems = [];
 let searchTimer = 0;
 let loadSeq = 0;
@@ -35,6 +37,27 @@ function refreshUrl() {
   urlEl.textContent = `${location.origin}/b/${binId()}`;
 }
 
+function updatePinButton() {
+  const pinned = pinnedBins.has(binId());
+  pinEl.textContent = pinned ? "Pinned" : "Pin";
+  pinEl.classList.toggle("active", pinned);
+  pinEl.title = pinned
+    ? "Retention keeps this bin (click to unpin)"
+    : "Protect this bin from retention";
+}
+
+async function loadPins() {
+  try {
+    const res = await fetch("/api/bins", { headers: authHeaders() });
+    if (!res.ok) return;
+    const data = await res.json();
+    pinnedBins = new Set(Array.isArray(data.pinned) ? data.pinned : []);
+  } catch {
+    pinnedBins = new Set();
+  }
+  updatePinButton();
+}
+
 function filterQuery() {
   const params = new URLSearchParams();
   const q = searchEl.value.trim();
@@ -52,6 +75,7 @@ async function loadBin() {
     headers: { "content-type": "application/json", ...authHeaders() },
     body: JSON.stringify({ id: binId() }),
   });
+  loadPins();
   const res = await fetch(
     `/api/bins/${encodeURIComponent(binId())}${filterQuery()}`,
     { headers: authHeaders() },
@@ -253,6 +277,20 @@ document.getElementById("create").onclick = () => {
   selectedPreset = null;
   loadBin();
 };
+pinEl.onclick = async () => {
+  const pinned = !pinnedBins.has(binId());
+  const res = await fetch(`/api/bins/${encodeURIComponent(binId())}/pin`, {
+    method: "PUT",
+    headers: { "content-type": "application/json", ...authHeaders() },
+    body: JSON.stringify({ pinned }),
+  });
+  if (!res.ok) return;
+  const data = await res.json();
+  if (data.pinned) pinnedBins.add(binId());
+  else pinnedBins.delete(binId());
+  updatePinButton();
+};
+binEl.addEventListener("input", updatePinButton);
 document.getElementById("clear").onclick = async () => {
   await fetch(`/api/bins/${encodeURIComponent(binId())}`, { method: "DELETE", headers: authHeaders() });
   selectedId = null;

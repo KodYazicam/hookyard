@@ -34,6 +34,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and after captures.
 - `hookyard prune [--dry-run]` and MCP `prune_bins` for applying retention to
   an existing data file on demand, with atomic writes and removed-bin counts.
+- Bin pinning: pinned bins survive `--max-bins` / `--max-age-days` retention
+  and are persisted as a top-level `"pinned"` array in the data file. Exposed
+  through `GET /api/bins`, `PUT /api/bins/{id}/pin`, the UI pin toggle,
+  `hookyard pin <bin> [--unpin]`, and the MCP `pin_bin` tool; `hookyard prune`
+  reports the pinned bins it keeps.
 - GitHub, Stripe, Slack, Discord, and generic HMAC-SHA256 verification.
 - Replay rate limiting (10 attempts per minute by default) with
   `--replay-rate-limit` / `HOOKYARD_REPLAY_RATE_LIMIT`, a shared sliding
