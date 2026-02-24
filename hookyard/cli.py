@@ -319,6 +319,13 @@ def main(argv: list[str] | None = None) -> int:
         print(__version__)
         return 0
 
+    if not 1 <= args.port <= 65535:
+        print(
+            f"error: --port must be between 1 and 65535 (got {args.port})",
+            file=sys.stderr,
+        )
+        return 2
+
     try:
         max_bins, max_age_days = _retention_settings(args)
         replay_rate_limit = resolve_replay_rate_limit(args.replay_rate_limit)
