@@ -9,6 +9,7 @@ from typing import Any
 from fastapi import Body, FastAPI, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
+from starlette.concurrency import run_in_threadpool
 
 from .audit import (
     AUDIT_BUFFER_SIZE,
@@ -296,7 +297,10 @@ def create_app(
             )
         status = 0
         try:
-            result = replay(
+            # replay() does blocking DNS, connect, and read work; keep it off
+            # the event loop so captures and /health stay responsive.
+            result = await run_in_threadpool(
+                replay,
                 record,
                 target,
                 allow_remote=allow_remote_replay,
