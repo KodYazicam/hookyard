@@ -476,6 +476,42 @@ def test_json_file_store(tmp_path) -> None:
     assert JsonFileStore(path).list("demo") == []
 
 
+def test_json_store_skips_noop_writes(tmp_path, monkeypatch) -> None:
+    path = tmp_path / "store.json"
+    store = JsonFileStore(path)
+    saves: list[int] = []
+    original = store._save
+
+    def counting_save() -> None:
+        saves.append(1)
+        original()
+
+    monkeypatch.setattr(store, "_save", counting_save)
+    store.create_bin("demo")
+    store.create_bin("demo")
+    assert len(saves) == 1
+    store.clear("ghost")
+    store.clear("demo")  # already empty: nothing changed
+    assert len(saves) == 1
+    store.add(new_record("demo", "POST", "/", "", {}, "{}", "127.0.0.1"))
+    assert len(saves) == 2
+    store.clear("demo")
+    assert len(saves) == 3
+
+
+def test_pin_endpoint_returns_404_when_the_bin_vanishes(monkeypatch) -> None:
+    store = MemoryStore()
+    client = TestClient(create_app(store=store))
+    client.post("/b/demo", content=b"{}")
+
+    def missing(bin_id: str) -> bool:
+        raise KeyError(bin_id)
+
+    monkeypatch.setattr(store, "pin", missing)
+    res = client.put("/api/bins/demo/pin", json={"pinned": True})
+    assert res.status_code == 404
+
+
 def test_clear_unknown_bin_does_not_create_it() -> None:
     store = MemoryStore()
     assert store.clear("ghost") == 0

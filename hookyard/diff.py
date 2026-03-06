@@ -98,5 +98,6 @@ def _body_diff(left: str, right: str) -> dict[str, Any]:
 def _pretty(text: str) -> tuple[str, str]:
     try:
         return json.dumps(json.loads(text), indent=2, sort_keys=True), "json"
-    except (json.JSONDecodeError, TypeError):
+    except (json.JSONDecodeError, TypeError, RecursionError):
+        # A deeply nested body can exhaust the JSON scanner; diff it as text.
         return text, "text"
