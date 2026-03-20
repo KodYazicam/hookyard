@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Any
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote, urlsplit
-from urllib.request import Request, urlopen
+from urllib.request import ProxyHandler, Request, build_opener
 
 from .archive import (
     ARCHIVE_VERSION,
@@ -39,7 +39,12 @@ SENSITIVE_HEADERS = {
 }
 MAX_BODY_CHARS = 200_000
 MAX_EXAMPLE_CHARS = 4_000
+MAX_RESPONSE_BYTES = 8 * 1024 * 1024
 TRUTHY = {"1", "true", "yes", "on"}
+
+# The inspector is loopback-only: an environment proxy must never receive the
+# bearer token or captured payloads meant for 127.0.0.1.
+_OPENER = build_opener(ProxyHandler({}))
 
 
 def _base_url() -> str:
@@ -69,6 +74,20 @@ def _post(path: str, payload: dict[str, Any]) -> Any:
     return _request("POST", path, payload)
 
 
+def _open_url(request: Request, timeout: float = 10):
+    return _OPENER.open(request, timeout=timeout)
+
+
+def _read_bounded(stream) -> bytes:  # type: ignore[no-untyped-def]
+    payload = stream.read(MAX_RESPONSE_BYTES + 1)
+    if len(payload) > MAX_RESPONSE_BYTES:
+        raise RuntimeError(
+            f"hookyard API response exceeds {MAX_RESPONSE_BYTES} bytes; "
+            "narrow the request (lower limit, include_body=false, or one request)"
+        )
+    return payload
+
+
 def _request(method: str, path: str, payload: dict[str, Any] | None = None) -> Any:
     url = f"{_base_url()}{path}"
     headers = {"Accept": "application/json"}
@@ -81,10 +100,10 @@ def _request(method: str, path: str, payload: dict[str, Any] | None = None) -> A
         headers["Authorization"] = f"Bearer {token}"
     request = Request(url, data=data, headers=headers, method=method)
     try:
-        with urlopen(request, timeout=10) as response:
-            body = response.read().decode("utf-8", "replace")
+        with _open_url(request, timeout=10) as response:
+            body = _read_bounded(response).decode("utf-8", "replace")
     except HTTPError as error:
-        detail = error.read().decode("utf-8", "replace")[:500]
+        detail = _read_bounded(error).decode("utf-8", "replace")[:500]
         if error.code == 429:
             retry_after = error.headers.get("Retry-After") if error.headers else None
             hint = f"; retry after {retry_after}s" if retry_after else ""
