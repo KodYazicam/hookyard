@@ -57,18 +57,13 @@ class Operation:
 
 
 def load_spec(path: str | Path) -> dict[str, Any]:
-    """Read and validate an OpenAPI 3.0/3.1 JSON document."""
+    """Read and validate an OpenAPI 3.0/3.1 JSON or YAML document."""
     file = Path(path)
     try:
         text = file.read_text(encoding="utf-8")
     except OSError as error:
         raise ValueError(f"cannot read OpenAPI file {file}: {error.strerror or error}") from error
-    try:
-        doc = json.loads(text)
-    except json.JSONDecodeError as error:
-        raise ValueError(
-            f"{file} is not valid JSON: {error.msg} (line {error.lineno})"
-        ) from error
+    doc = _parse_document(text, file)
     if not isinstance(doc, dict):
         raise ValueError(f"{file} is not an OpenAPI document")
     version = doc.get("openapi")
@@ -79,6 +74,31 @@ def load_spec(path: str | Path) -> dict[str, Any]:
             f"unsupported OpenAPI version {version}; only 3.0 and 3.1 are supported"
         )
     return doc
+
+
+def _parse_document(text: str, file: Path) -> Any:
+    if file.suffix.lower() in {".yaml", ".yml"}:
+        return _parse_yaml(text, file)
+    try:
+        return json.loads(text)
+    except json.JSONDecodeError as error:
+        raise ValueError(
+            f"{file} is not valid JSON: {error.msg} (line {error.lineno})"
+        ) from error
+
+
+def _parse_yaml(text: str, file: Path) -> Any:
+    try:
+        import yaml  # type: ignore
+    except ImportError:
+        raise ValueError(
+            f"{file} is YAML; install PyYAML to read it: "
+            'pip install "hookyard[yaml]"'
+        ) from None
+    try:
+        return yaml.safe_load(text)
+    except yaml.YAMLError as error:
+        raise ValueError(f"{file} is not valid YAML: {error}") from error
 
 
 def operations(doc: dict[str, Any], base_url: str | None = None) -> list[Operation]:
