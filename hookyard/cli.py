@@ -14,15 +14,27 @@ def build_parser() -> argparse.ArgumentParser:
         description="Local webhook inspector. Catch, inspect, verify, replay.",
         epilog=(
             "Commands: hookyard mcp, export, import, prune, pin. "
-            "MCP server: hookyard mcp (install with: pip install \"hookyard[mcp]\")"
+            'MCP server: hookyard mcp (install with: pip install "hookyard[mcp]")'
         ),
     )
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=4242)
-    parser.add_argument("--github-secret", default=os.environ.get("HOOKYARD_GITHUB_SECRET", ""))
-    parser.add_argument("--stripe-secret", default=os.environ.get("HOOKYARD_STRIPE_SECRET", ""))
-    parser.add_argument("--slack-secret", default=os.environ.get("HOOKYARD_SLACK_SECRET", ""))
-    parser.add_argument("--discord-public-key", default=os.environ.get("HOOKYARD_DISCORD_PUBLIC_KEY", ""))
+    parser.add_argument(
+        "--github-secret",
+        default=os.environ.get("HOOKYARD_GITHUB_SECRET", ""),
+    )
+    parser.add_argument(
+        "--stripe-secret",
+        default=os.environ.get("HOOKYARD_STRIPE_SECRET", ""),
+    )
+    parser.add_argument(
+        "--slack-secret",
+        default=os.environ.get("HOOKYARD_SLACK_SECRET", ""),
+    )
+    parser.add_argument(
+        "--discord-public-key",
+        default=os.environ.get("HOOKYARD_DISCORD_PUBLIC_KEY", ""),
+    )
     parser.add_argument(
         "--hmac-secret",
         default=os.environ.get("HOOKYARD_HMAC_SECRET", ""),
@@ -31,7 +43,10 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--hmac-header",
         default=os.environ.get("HOOKYARD_HMAC_HEADER", "x-signature"),
-        help="Header carrying the raw HMAC signature (default: x-signature; Shopify: x-shopify-hmac-sha256).",
+        help=(
+            "Header carrying the raw HMAC signature (default: x-signature; "
+            "Shopify: x-shopify-hmac-sha256)."
+        ),
     )
     parser.add_argument(
         "--token",
@@ -56,7 +71,10 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--openapi-base-url",
         default=os.environ.get("HOOKYARD_OPENAPI_BASE_URL", ""),
-        help="Override the OpenAPI server URL when suggesting replay targets (for example, a localhost service).",
+        help=(
+            "Override the OpenAPI server URL when suggesting replay targets "
+            "(for example, a localhost service)."
+        ),
     )
     parser.add_argument(
         "--replay-presets",
@@ -160,9 +178,7 @@ def _archive_command(command: str, argv: list[str]) -> int:
         except ArchiveError as error:
             print(f"error: {error}", file=sys.stderr)
             return 2
-        print(
-            f"exported {args.bin} ({len(records)} requests) -> {args.output}"
-        )
+        print(f"exported {args.bin} ({len(records)} requests) -> {args.output}")
         return 0
 
     # Validate the whole archive before opening or creating the data file.
@@ -184,9 +200,7 @@ def _archive_command(command: str, argv: list[str]) -> int:
 def _prune_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="hookyard prune",
-        description=(
-            "Apply the configured retention policy to a hookyard data file."
-        ),
+        description=("Apply the configured retention policy to a hookyard data file."),
     )
     parser.add_argument(
         "--data-file",
@@ -395,7 +409,10 @@ def main(argv: list[str] | None = None) -> int:
     try:
         import uvicorn
     except ImportError:
-        print("uvicorn is required to run the server: pip install -e .  (from the hookyard clone)", file=sys.stderr)
+        print(
+            "uvicorn is required to run the server: pip install -e .  (from the hookyard clone)",
+            file=sys.stderr,
+        )
         return 1
 
     print(f"hookyard  http://{args.host}:{args.port}")
@@ -405,10 +422,7 @@ def main(argv: list[str] | None = None) -> int:
     if max_bins is not None or max_age_days is not None:
         print(f"retention {describe_retention(max_bins, max_age_days)}")
     if openapi_spec is not None:
-        print(
-            f"openapi   {args.openapi} "
-            f"({len(app.state.openapi_operations)} operations)"
-        )
+        print(f"openapi   {args.openapi} ({len(app.state.openapi_operations)} operations)")
     if replay_presets:
         print(f"presets   {args.replay_presets} ({len(replay_presets)} presets)")
     if token:
@@ -421,7 +435,10 @@ def main(argv: list[str] | None = None) -> int:
             file=sys.stderr,
         )
         if not token:
-            print("warning: no --token; anyone who can reach this port can inspect payloads.", file=sys.stderr)
+            print(
+                "warning: no --token; anyone who can reach this port can inspect payloads.",
+                file=sys.stderr,
+            )
     if args.discord_public_key:
         try:
             import nacl.signing  # noqa: F401

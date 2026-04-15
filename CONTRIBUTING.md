@@ -5,6 +5,8 @@ python -m venv .venv
 source .venv/bin/activate
 pip install -e ".[dev]"
 pytest
+ruff check .
+ruff format --check .
 ```
 
 - Replay host checks must resolve DNS and use `ipaddress`, not string prefixes.

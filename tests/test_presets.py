@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from typing import ClassVar
 
 import pytest
 from fastapi.testclient import TestClient
@@ -103,9 +104,7 @@ def test_load_presets(tmp_path) -> None:
             "duplicate preset name",
         ),
         (
-            json.dumps(
-                {"presets": [{"name": "x", "target": "http://x", "sign": "discord"}]}
-            ),
+            json.dumps({"presets": [{"name": "x", "target": "http://x", "sign": "discord"}]}),
             "sign must be one of",
         ),
     ],
@@ -137,7 +136,7 @@ def test_presets_endpoint_never_returns_secrets() -> None:
 
 
 class _CaptureHandler(BaseHTTPRequestHandler):
-    received: list[tuple[dict[str, str], bytes]] = []
+    received: ClassVar[list[tuple[dict[str, str], bytes]]] = []
 
     def do_POST(self) -> None:
         length = int(self.headers.get("content-length") or 0)
