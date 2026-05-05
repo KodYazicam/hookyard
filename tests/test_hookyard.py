@@ -35,7 +35,7 @@ from hookyard.signatures import (
     verify_slack,
     verify_stripe,
 )
-from hookyard.store import MemoryStore, new_record
+from hookyard.store import MemoryStore, new_record, record_from_dict
 
 
 def test_github_signature() -> None:
@@ -317,6 +317,45 @@ def test_replay_does_not_block_the_event_loop() -> None:
     finally:
         server.shutdown()
         server.server_close()
+
+
+def test_replay_returns_generic_failure_for_unencodable_body() -> None:
+    record = record_from_dict(
+        "demo",
+        {
+            "id": "x",
+            "method": "POST",
+            "path": "/hook",
+            "headers": {},
+            "body": "\ud800",
+            "created_at": 1,
+            "size": 1,
+        },
+        strict=True,
+    )
+    assert replay(record, "http://127.0.0.1:9/hook") == {
+        "ok": False,
+        "status": 0,
+        "headers": {},
+        "body": "replay failed",
+    }
+
+
+def test_explicit_size_skips_encoding_the_body() -> None:
+    record = record_from_dict(
+        "demo",
+        {
+            "id": "x",
+            "method": "POST",
+            "path": "/hook",
+            "headers": {},
+            "body": "\ud800",
+            "created_at": 1,
+            "size": 1,
+        },
+        strict=True,
+    )
+    assert record.size == 1
 
 
 def test_replay_caps_the_response_body() -> None:
