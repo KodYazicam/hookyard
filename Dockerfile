@@ -3,7 +3,9 @@ WORKDIR /app
 COPY pyproject.toml README.md LICENSE ./
 COPY hookyard ./hookyard
 RUN pip install --no-cache-dir . \
-    && useradd --create-home --uid 10001 hookyard
+    && useradd --create-home --uid 10001 hookyard \
+    && mkdir -p /data \
+    && chown 10001:10001 /data
 EXPOSE 4242
 VOLUME ["/data"]
 ENV HOOKYARD_DATA_FILE=/data/hookyard.json
