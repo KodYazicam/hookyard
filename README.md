@@ -500,6 +500,7 @@ kodyaz openapi ./openapi.json --json > operations.json
 | GET | `/api/bins/{id}/{req}/openapi` | matched OpenAPI operation + suggested replay target |
 | GET | `/api/bins/{id}/diff?left={req}&right={req}` | read-only diff of two requests in the bin |
 | DELETE | `/api/bins/{id}` | clear |
+| DELETE | `/api/bins/{id}/{req}` | delete one captured request (`404` if unknown); the bin and its pin stay |
 | POST | `/api/bins/{id}/{req}/replay` | `{ "target": "http://127.0.0.1:3000/x" }` or `{ "preset": "local-stripe" }`; `429` + `Retry-After` over the rate limit |
 | GET | `/api/replay-audit?limit=N` | recent replay audit entries (`time`, `bin`, `host`, `status`) |
 | WS | `/ws` | `{ "type": "request", "record": {…} }` |
