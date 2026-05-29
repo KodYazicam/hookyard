@@ -30,12 +30,12 @@ def test_base_url_accepts_loopback(monkeypatch: pytest.MonkeyPatch) -> None:
         "http://10.0.0.5:4242",
         "ftp://127.0.0.1:4242",
         "http://user:pass@127.0.0.1:4242",
+        "http://127.0.0.1:4242?token=leak",
+        "http://127.0.0.1:4242#fragment",
         "",
     ],
 )
-def test_base_url_rejects_non_loopback_or_credentials(
-    monkeypatch: pytest.MonkeyPatch, url: str
-) -> None:
+def test_base_url_rejects_unsafe_values(monkeypatch: pytest.MonkeyPatch, url: str) -> None:
     monkeypatch.setenv("HOOKYARD_URL", url)
     with pytest.raises(ValueError):
         mcp._base_url()
