@@ -18,7 +18,7 @@ Usage:
 Commands:
   hookyard   Run the local webhook inspector.
   mcp        Run the hookyard MCP server.
-  openapi    List replay targets from an OpenAPI 3 JSON document.
+  openapi    List replay targets from an OpenAPI 3 JSON or YAML document.
 
 Options:
   -h, --help     Show this help.
@@ -55,7 +55,9 @@ def main(argv: list[str] | None = None) -> int:
 def _openapi(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(
         prog="kodyaz openapi",
-        description="List replay targets and example bodies from an OpenAPI 3 JSON document.",
+        description=(
+            "List replay targets and example bodies from an OpenAPI 3 JSON or YAML document."
+        ),
     )
     parser.add_argument("spec", help="path to an OpenAPI 3 JSON document")
     parser.add_argument(

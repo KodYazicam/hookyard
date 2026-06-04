@@ -66,7 +66,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--openapi",
         default=os.environ.get("HOOKYARD_OPENAPI", ""),
-        help="OpenAPI 3 JSON file used to suggest replay targets for captured requests.",
+        help=("OpenAPI 3 JSON or YAML file used to suggest replay targets for captured requests."),
     )
     parser.add_argument(
         "--openapi-base-url",
