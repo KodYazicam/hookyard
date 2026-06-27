@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import gzip
 import hashlib
 import hmac
 import importlib
@@ -10,6 +11,7 @@ import json
 import socket
 import threading
 import time
+import zlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import httpx
@@ -24,6 +26,7 @@ from hookyard.persist import JsonFileStore
 from hookyard.replay import (
     MAX_RESPONSE_BODY,
     _check_connected_peer,
+    _decode_content,
     host_allowed,
     pretty_json,
     replay,
@@ -407,6 +410,59 @@ def test_replay_caps_the_response_body() -> None:
     finally:
         server.shutdown()
         server.server_close()
+
+
+def test_replay_decodes_compressed_response_bodies() -> None:
+    class Compressed(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            status = 200
+            if self.path == "/gzip":
+                payload, encoding = gzip.compress(b'{"hello":"world"}'), "gzip"
+            elif self.path == "/deflate":
+                payload, encoding = zlib.compress(b'{"hello":"world"}'), "deflate"
+            elif self.path == "/raw-deflate":
+                compressor = zlib.compressobj(wbits=-zlib.MAX_WBITS)
+                payload = compressor.compress(b"raw") + compressor.flush()
+                encoding = "deflate"
+            elif self.path == "/brotli":
+                payload, encoding = b"not really brotli", "br"
+            else:
+                status = 500
+                payload, encoding = gzip.compress(b"boom"), "gzip"
+            self.send_response(status)
+            self.send_header("Content-Encoding", encoding)
+            self.send_header("Content-Length", str(len(payload)))
+            self.end_headers()
+            self.wfile.write(payload)
+
+        def log_message(self, *args: object) -> None:
+            return
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Compressed)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        record = new_record("demo", "GET", "/", "", {}, "", "127.0.0.1")
+        base = f"http://127.0.0.1:{server.server_port}"
+        assert replay(record, f"{base}/gzip")["body"] == '{"hello":"world"}'
+        assert replay(record, f"{base}/deflate")["body"] == '{"hello":"world"}'
+        assert replay(record, f"{base}/raw-deflate")["body"] == "raw"
+        # An unsupported encoding is left untouched instead of raising.
+        assert replay(record, f"{base}/brotli")["body"] == "not really brotli"
+        failed = replay(record, f"{base}/error")
+        assert failed["ok"] is False
+        assert failed["status"] == 500
+        assert failed["body"] == "boom"
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def test_replay_bounds_decompressed_response_bodies() -> None:
+    bomb = gzip.compress(b"x" * (MAX_RESPONSE_BODY * 4))
+    assert len(_decode_content(bomb, "gzip")) == MAX_RESPONSE_BODY
+    # Corrupt streams and unknown encodings keep the original bytes.
+    assert _decode_content(b"not gzip", "gzip") == b"not gzip"
+    assert _decode_content(b"\x1f", "br") == b"\x1f"
 
 
 def test_app_catch_and_api() -> None:

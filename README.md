@@ -270,7 +270,7 @@ hookyard **resolves DNS** and checks every address:
 - `169.254.169.254` and GCP metadata hostnames — blocked **even with** `--allow-remote-replay`
 - IPv4-mapped IPv6, and the IPv4 address embedded in 6to4 (`2002::/16`) or Teredo (`2001::/32`), are classified by the address they really reach
 
-`--allow-remote-replay` only unlocks public unicast IPs. Hop-by-hop headers (`Host`, `Content-Length`, `Connection`, …) are stripped. The address of the socket that was actually connected is checked too (before TLS), so a DNS-rebinding host cannot slip past the resolution-time check, and environment proxies are ignored for replay. Replay response bodies are capped at 64 KB.
+`--allow-remote-replay` only unlocks public unicast IPs. Hop-by-hop headers (`Host`, `Content-Length`, `Connection`, …) are stripped. The address of the socket that was actually connected is checked too (before TLS), so a DNS-rebinding host cannot slip past the resolution-time check, and environment proxies are ignored for replay. Replay response bodies are capped at 64 KB, and gzip/deflate bodies are decoded first (unsupported encodings stay as-is).
 
 Replay is rate limited and audited:
 
