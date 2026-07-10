@@ -253,6 +253,8 @@ Pass secrets on the CLI or via env. Each captured request gets `signatures: { gi
 
 GitHub/Stripe/Slack use HMAC compare (timing-safe, equal-length). Stripe timestamps must be within 300 seconds. Slack signs the **raw bytes**, not a UTF-8 round-trip.
 
+Slack's Events API handshake (`{"type": "url_verification", "challenge": "…"}`) is answered with the challenge value, so a request URL can be registered against a bin; the handshake itself is still captured.
+
 The generic HMAC verifier covers every service that just signs the raw body with HMAC-SHA256 — Shopify (`--hmac-header x-shopify-hmac-sha256`, base64 digest), Contentful, Telegram-style bots, your own services. The digest is accepted as hex **or** base64 of the same MAC.
 
 If you pass a Discord public key but PyNaCl is missing, the CLI warns at startup.
