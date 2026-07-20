@@ -150,6 +150,33 @@ def test_store_and_pretty() -> None:
     assert replay(a, "http://example.com/hook")["ok"] is False
 
 
+def test_capture_size_is_the_received_byte_count() -> None:
+    client = TestClient(create_app())
+    client.post("/b/demo", content=b"\xff\xfe")
+    row = client.get("/api/bins/demo").json()["requests"][0]
+    assert row["body"] == "��"
+    assert row["size"] == 2
+
+
+def test_new_record_tolerates_unencodable_text_and_takes_a_size() -> None:
+    body = "bad\ud800"
+    assert new_record("b", "POST", "/", "", {}, body, "").size == len(
+        body.encode("utf-8", errors="replace")
+    )
+    assert new_record("b", "POST", "/", "", {}, body, "", size=1).size == 1
+    for bad_size in (-1, True, "1"):
+        with pytest.raises(ValueError):
+            new_record("b", "POST", "/", "", {}, body, "", size=bad_size)
+
+
+def test_import_bin_refuses_more_records_than_the_limit() -> None:
+    store = MemoryStore(limit=2)
+    records = [new_record("src", "POST", "/", "", {}, str(i), "") for i in range(3)]
+    with pytest.raises(ValueError, match="more than the store keeps"):
+        store.import_bin("dst", records)
+    assert "dst" not in store.bins()
+
+
 def test_host_allowed_blocks_public_and_metadata() -> None:
     ok, _ = host_allowed("127.0.0.1", False)
     assert ok
