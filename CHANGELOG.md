@@ -12,6 +12,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Slack Events API `url_verification` handshakes are answered with the
   challenge value (and still captured), so a request URL can be registered
   against a bin.
+- A **Copy as cURL** action and `GET /api/bins/{id}/{req}/curl` endpoint that
+  turn a captured request into a POSIX-quoted curl command with the captured
+  method, end-to-end headers, and body; `redact=true` hides credential
+  headers. The MCP `export_curl` tool exposes the same command to agents and
+  redacts sensitive headers by default.
 
 ### Fixed
 
