@@ -59,7 +59,7 @@ def _openapi(argv: list[str]) -> int:
             "List replay targets and example bodies from an OpenAPI 3 JSON or YAML document."
         ),
     )
-    parser.add_argument("spec", help="path to an OpenAPI 3 JSON document")
+    parser.add_argument("spec", help="path to an OpenAPI 3 JSON or YAML document")
     parser.add_argument(
         "--base-url",
         default="",

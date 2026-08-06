@@ -308,11 +308,11 @@ def _pin_command(argv: list[str]) -> int:
         return 1
     try:
         if args.unpin:
-            store.unpin(args.bin)
-            print(f"unpinned {args.bin}")
+            changed = store.unpin(args.bin)
+            print(f"unpinned {args.bin}" if changed else f"{args.bin} was not pinned")
         else:
-            store.pin(args.bin)
-            print(f"pinned {args.bin}")
+            changed = store.pin(args.bin)
+            print(f"pinned {args.bin}" if changed else f"{args.bin} was already pinned")
     except OSError as error:
         print(f"error: {error}", file=sys.stderr)
         return 2
