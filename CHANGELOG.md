@@ -47,6 +47,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   captured like any other payload.
 - `hookyard pin` and `--unpin` report whether the pin actually changed, and
   `kodyaz openapi --help` mentions YAML specs.
+- A `--token` outside latin-1 (for example `şifre`) or with control characters
+  no longer makes the UI return 500. The token is still accepted from the
+  query string or `Authorization` header; it is only remembered in a cookie
+  when it is a valid cookie value.
 
 ### Security
 
