@@ -18,14 +18,15 @@ def _checked_int(value: int, label: str) -> int:
 
 
 def _checked_float(value: float, label: str) -> float:
-    if (
-        isinstance(value, bool)
-        or not isinstance(value, (int, float))
-        or not math.isfinite(float(value))
-        or value <= 0
-    ):
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
         raise ValueError(f"{label} must be > 0")
-    return float(value)
+    try:
+        number = float(value)
+    except OverflowError:
+        raise ValueError(f"{label} must be > 0") from None
+    if not math.isfinite(number) or number <= 0:
+        raise ValueError(f"{label} must be > 0")
+    return number
 
 
 def _env_int(name: str) -> int | None:
