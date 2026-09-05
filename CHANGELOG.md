@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `GET /api/bins/{id}/export` and `POST /api/bins/import` move a bin as a
+  portable archive through the running inspector (no data-file access),
+  with `?rename=true` to resolve a name conflict. The UI gains **Export**
+  and **Import** actions built on them.
+
 ### Fixed
 
 - Malformed input now fails cleanly instead of with a traceback or a 500: the
