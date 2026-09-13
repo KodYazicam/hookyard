@@ -202,6 +202,7 @@ hookyard import demo.json --data-file ./other.json
 - Import also refuses an archive with more requests than a bin keeps (500), instead of silently dropping records past the cap.
 - Export writes through a temporary file and replaces the target atomically, so a failed export leaves no partial archive.
 - Archives contain captured headers and bodies, which may include live secrets. Handle them like the data file.
+- The running inspector exposes the same documents: `GET /api/bins/{id}/export` returns one archive and `POST /api/bins/import` (with `?rename=true` for a name conflict) inserts it. The UI's **Export** and **Import** buttons use them, so a bin can be moved without touching the data file, even from an in-memory store.
 
 ## Token auth
 
@@ -519,7 +520,9 @@ kodyaz openapi ./openapi.json --json > operations.json
 | Method | Path | Body / notes |
 | --- | --- | --- |
 | POST | `/api/bins` | `{ "id": "demo" }` optional; random id if omitted |
+| POST | `/api/bins/import` | archive document; `?rename=true` resolves an existing name; `400` for an invalid archive or conflict |
 | GET | `/api/bins` | `{ "bins": [...], "pinned": [...] }` |
+| GET | `/api/bins/{id}/export` | versioned archive of one bin (`404` if unknown) |
 | PUT | `/api/bins/{id}/pin` | `{ "pinned": true\|false }` (empty body pins; `404` for an unknown bin) |
 | GET | `/api/presets` | replay presets (name, target, sign; no secrets) |
 | GET | `/api/bins/{id}` | recent requests; optional `q`, `method`, `limit`, and `include_body` filters |
