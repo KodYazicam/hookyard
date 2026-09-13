@@ -85,6 +85,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
+- The MCP client ignores environment proxies for its loopback requests, so a
+  configured `HTTP_PROXY` cannot receive the bearer token or captured payloads,
+  and API responses are read with an 8 MiB cap instead of being buffered
+  unbounded.
 - Replay now validates the address of the socket it actually connected to, so a
   hostname that changes DNS answers between the check and the connection cannot
   reach blocked addresses; environment proxies are ignored for replay.
