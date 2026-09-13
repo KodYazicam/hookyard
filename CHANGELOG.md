@@ -70,6 +70,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Bin ids are validated with `fullmatch`, so a valid prefix followed by extra
+  characters (for example a trailing newline) is rejected on the catch URL and
+  on `POST /api/bins` instead of being stored.
 - Replay now runs in a worker thread, so a slow target no longer stalls
   captures or the rest of the inspector, and response bodies are read with the
   64 KB cap instead of being buffered in full.

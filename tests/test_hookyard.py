@@ -654,3 +654,12 @@ def test_invalid_bin_id() -> None:
     app = create_app()
     client = TestClient(app)
     assert client.post("/b/no spaces", content=b"x").status_code in {400, 404}
+
+
+def test_bin_id_validation_requires_the_whole_string() -> None:
+    client = TestClient(create_app())
+    assert client.post("/b/demo%0A", content=b"x").status_code == 400
+    assert client.post("/b/" + "a" * 65, content=b"x").status_code == 400
+    assert client.post("/api/bins", json={"id": "demo\n"}).status_code == 400
+    assert client.post("/api/bins", json={"id": "a" * 65}).status_code == 400
+    assert client.post("/api/bins", json={"id": "demo.1-_x"}).status_code == 200
