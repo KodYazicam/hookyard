@@ -15,6 +15,8 @@ from .store import RequestRecord
 
 logger = logging.getLogger(__name__)
 
+MAX_RESPONSE_BODY = 64_000
+
 HOP_BY_HOP = {
     "connection",
     "keep-alive",
@@ -233,7 +235,7 @@ def replay(
     opener = _replay_opener(allow_remote)
     try:
         with opener.open(request, timeout=timeout) as response:
-            payload = response.read()[:64_000]
+            payload = response.read(MAX_RESPONSE_BODY)
             return {
                 "ok": True,
                 "status": response.status,
@@ -241,7 +243,7 @@ def replay(
                 "body": payload.decode("utf-8", errors="replace"),
             }
     except urllib.error.HTTPError as error:
-        payload = error.read()[:64_000]
+        payload = error.read(MAX_RESPONSE_BODY)
         return {
             "ok": False,
             "status": error.code,
