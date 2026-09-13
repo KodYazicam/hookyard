@@ -14,6 +14,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   transferred just to be discarded.
 - MCP `diff_requests` and `list_replay_audit` tools to compare two captures
   and read the metadata-only replay audit from an agent.
+- YAML OpenAPI specs for `--openapi` and `kodyaz openapi` (`.yaml`/`.yml`,
+  via the optional `hookyard[yaml]` extra); JSON stays dependency-free.
 - Local webhook inspector with a browser UI and WebSocket live feed.
 - Search and method filters on `GET /api/bins/{id}`, with a debounced search
   box, method picker, and empty state in the UI.
