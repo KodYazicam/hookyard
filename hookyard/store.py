@@ -254,12 +254,14 @@ class MemoryStore:
 
     def import_bin(self, bin_id: str, records: list[RequestRecord]) -> None:
         """Insert a whole bin in one step, refusing to overwrite an existing one."""
+        if len(records) > self.limit:
+            raise ValueError(
+                f"bin has {len(records)} requests, more than the store keeps ({self.limit})"
+            )
         with self._lock:
             if bin_id in self._bins:
                 raise ValueError(f"bin {bin_id!r} already exists")
-            self._bins[bin_id] = [replace(record, bin_id=bin_id) for record in records][
-                : self.limit
-            ]
+            self._bins[bin_id] = [replace(record, bin_id=bin_id) for record in records]
             self._prune_locked()
 
     def subscribe(self, listener: Listener) -> Callable[[], None]:
@@ -287,7 +289,14 @@ def new_record(
     body: str,
     remote: str,
     signatures: dict[str, bool] | None = None,
+    size: int | None = None,
 ) -> RequestRecord:
+    if size is None:
+        # A capture stores binary bodies with replacement characters, and a
+        # hand-edited body may carry a lone surrogate: never raise here.
+        size = len(body.encode("utf-8", errors="replace"))
+    elif isinstance(size, bool) or not isinstance(size, int) or size < 0:
+        raise ValueError("size must be a non-negative integer")
     return RequestRecord(
         id=secrets.token_hex(8),
         bin_id=bin_id,
@@ -299,7 +308,7 @@ def new_record(
         content_type=headers.get("content-type", ""),
         remote=remote,
         created_at=time.time(),
-        size=len(body.encode("utf-8")),
+        size=size,
         signatures=signatures or {},
     )
 
