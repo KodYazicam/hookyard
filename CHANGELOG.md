@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Malformed input now fails cleanly instead of with a traceback or a 500: the
+  main CLI reports an unreadable data file, a huge numeric `created_at` is
+  skipped on data-file load (and rejected by archive import), deeply nested
+  data-file/archive JSON reports an error, a malformed replay target returns
+  the normal failed-replay result, a malformed `--openapi-base-url` exits `2`
+  (a malformed server URL in a spec just yields no target), and overflowing
+  retention numbers raise `ValueError`.
+
 ## [1.2.0] - 2026-12-16
 
 A feature and hardening release: captured requests can be copied as cURL

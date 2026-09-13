@@ -1070,3 +1070,70 @@ def test_bin_id_validation_requires_the_whole_string() -> None:
     assert client.post("/api/bins", json={"id": "a" * 65}).status_code == 400
     assert client.post("/api/bins", json={"id": ""}).status_code == 400
     assert client.post("/api/bins", json={"id": "demo.1-_x"}).status_code == 200
+
+
+def test_replay_rejects_a_malformed_target_url() -> None:
+    record = new_record("demo", "POST", "/hook", "", {}, "{}", "127.0.0.1")
+    result = replay(record, "http://[::1")
+    assert result["ok"] is False
+    assert result["status"] == 0
+    assert result["body"] == "target must be http(s)"
+
+
+def test_replay_endpoint_audits_a_malformed_target() -> None:
+    app = create_app()
+    client = TestClient(app)
+    client.post("/b/demo", content=b"{}")
+    request_id = client.get("/api/bins/demo").json()["requests"][0]["id"]
+
+    response = client.post(f"/api/bins/demo/{request_id}/replay", json={"target": "http://[::1"})
+
+    assert response.status_code == 200
+    assert response.json()["ok"] is False
+    assert app.state.replay_audit.recent()[0]["status"] == 0
+
+
+def test_record_from_dict_rejects_an_overflowing_created_at() -> None:
+    with pytest.raises(ValueError, match="created_at"):
+        record_from_dict("demo", {"id": "x", "created_at": 10**400})
+
+
+def test_data_file_skips_a_record_with_an_overflowing_created_at(tmp_path) -> None:
+    path = tmp_path / "store.json"
+    path.write_text(
+        json.dumps({"bins": {"demo": [{"id": "huge", "created_at": 10**400}, {"id": "good"}]}}),
+        encoding="utf-8",
+    )
+    assert [row.id for row in JsonFileStore(path).list("demo")] == ["good"]
+
+
+def test_deeply_nested_data_file_fails_loudly(tmp_path) -> None:
+    path = tmp_path / "store.json"
+    path.write_text("[" * 100000 + "]" * 100000, encoding="utf-8")
+    with pytest.raises(ValueError, match="nested too deeply"):
+        JsonFileStore(path)
+
+
+def test_memory_store_rejects_an_overflowing_max_age() -> None:
+    with pytest.raises(ValueError, match="max_age_days"):
+        MemoryStore(max_age_days=10**400)
+
+
+def test_cli_reports_an_unreadable_data_file(tmp_path, capsys, monkeypatch) -> None:
+    def must_not_start(*args, **kwargs):
+        raise AssertionError("uvicorn must not start for an unreadable data file")
+
+    monkeypatch.setattr("uvicorn.run", must_not_start)
+    assert cli_main(["--data-file", str(tmp_path)]) == 2
+    assert "error:" in capsys.readouterr().err
+
+
+def test_cli_rejects_a_malformed_openapi_base_url(tmp_path, capsys, monkeypatch) -> None:
+    def must_not_start(*args, **kwargs):
+        raise AssertionError("uvicorn must not start for a malformed base URL")
+
+    monkeypatch.setattr("uvicorn.run", must_not_start)
+    spec = tmp_path / "spec.json"
+    spec.write_text(json.dumps({"openapi": "3.1.0", "paths": {}}), encoding="utf-8")
+    assert cli_main(["--openapi", str(spec), "--openapi-base-url", "http://[::1"]) == 2
+    assert "openapi-base-url" in capsys.readouterr().err
