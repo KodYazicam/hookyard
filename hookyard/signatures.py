@@ -9,6 +9,10 @@ import time
 def _eq(left: str, right: str) -> bool:
     if len(left) != len(right):
         return False
+    if not (left.isascii() and right.isascii()):
+        # hmac.compare_digest raises TypeError for non-ASCII str values, and a
+        # signature is ASCII by definition: a non-ASCII header is simply invalid.
+        return False
     return hmac.compare_digest(left, right)
 
 
