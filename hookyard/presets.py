@@ -33,9 +33,7 @@ def load_presets(path: str | Path) -> list[ReplayPreset]:
     try:
         raw = json.loads(text)
     except json.JSONDecodeError as error:
-        raise ValueError(
-            f"{file} is not valid JSON: {error.msg} (line {error.lineno})"
-        ) from error
+        raise ValueError(f"{file} is not valid JSON: {error.msg} (line {error.lineno})") from error
 
     if isinstance(raw, dict):
         entries = raw.get("presets")
@@ -68,9 +66,7 @@ def load_presets(path: str | Path) -> list[ReplayPreset]:
         if sign is not None:
             if not isinstance(sign, str) or sign.lower() not in SIGN_PROVIDERS:
                 allowed = ", ".join(sorted(SIGN_PROVIDERS))
-                raise ValueError(
-                    f"preset {name!r} sign must be one of: {allowed}"
-                )
+                raise ValueError(f"preset {name!r} sign must be one of: {allowed}")
             sign = sign.lower()
         seen.add(name)
         presets.append(ReplayPreset(name=name, target=target, sign=sign))

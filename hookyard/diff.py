@@ -43,19 +43,11 @@ def _summary(record: RequestRecord) -> dict[str, Any]:
     }
 
 
-def _diff_headers(
-    left: dict[str, str], right: dict[str, str]
-) -> dict[str, Any]:
+def _diff_headers(left: dict[str, str], right: dict[str, str]) -> dict[str, Any]:
     left_headers = {str(key).lower(): str(value) for key, value in left.items()}
     right_headers = {str(key).lower(): str(value) for key, value in right.items()}
-    added = {
-        key: right_headers[key]
-        for key in sorted(right_headers.keys() - left_headers.keys())
-    }
-    removed = {
-        key: left_headers[key]
-        for key in sorted(left_headers.keys() - right_headers.keys())
-    }
+    added = {key: right_headers[key] for key in sorted(right_headers.keys() - left_headers.keys())}
+    removed = {key: left_headers[key] for key in sorted(left_headers.keys() - right_headers.keys())}
     changed = {
         key: {"left": left_headers[key], "right": right_headers[key]}
         for key in sorted(left_headers.keys() & right_headers.keys())

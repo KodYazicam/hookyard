@@ -62,6 +62,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - MCP tools: `health`, `list_bins`, `list_requests`, and `get_request`.
 - Optional `mcp` and `discord` extras for editable installs.
 
+### Changed
+
+- The tree is formatted with `ruff format` and linted with a pinned ruff
+  configuration; CI runs `ruff check` and `ruff format --check` alongside the
+  test matrix.
+
 ### Fixed
 
 - Replay now runs in a worker thread, so a slow target no longer stalls

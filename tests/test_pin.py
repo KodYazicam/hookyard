@@ -150,14 +150,10 @@ def test_data_file_without_pins_is_backward_compatible(tmp_path) -> None:
     assert store.pinned_bins() == []
 
 
-@pytest.mark.parametrize(
-    "pinned", ["demo", {"demo": True}, 3, ["demo", 1]]
-)
+@pytest.mark.parametrize("pinned", ["demo", {"demo": True}, 3, ["demo", 1]])
 def test_invalid_pinned_value_fails_loudly(tmp_path, pinned) -> None:
     path = tmp_path / "store.json"
-    path.write_text(
-        json.dumps({"bins": {"demo": []}, "pinned": pinned}), encoding="utf-8"
-    )
+    path.write_text(json.dumps({"bins": {"demo": []}, "pinned": pinned}), encoding="utf-8")
     before = path.read_bytes()
 
     with pytest.raises(ValueError, match="'pinned'"):
@@ -308,12 +304,7 @@ def test_prune_dry_run_reports_pins_without_writing(tmp_path, capsys) -> None:
     store.pin("old")
     before = path.read_bytes()
 
-    assert (
-        cli_main(
-            ["prune", "--dry-run", "--data-file", str(path), "--max-bins", "1"]
-        )
-        == 0
-    )
+    assert cli_main(["prune", "--dry-run", "--data-file", str(path), "--max-bins", "1"]) == 0
 
     out = capsys.readouterr().out
     assert "would remove 1 bin" in out

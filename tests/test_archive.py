@@ -68,9 +68,7 @@ def test_export_import_round_trip(tmp_path) -> None:
     source = _seed(source_path)
     expected = _dicts(source, "demo")
     target_archive = tmp_path / "demo.json"
-    archive.write_archive(
-        target_archive, "demo", source.list("demo", limit=source.limit)
-    )
+    archive.write_archive(target_archive, "demo", source.list("demo", limit=source.limit))
     loaded = archive.load_archive(target_archive)
     assert loaded.bin_id == "demo"
     assert [record.to_dict() for record in loaded.records] == expected
@@ -198,10 +196,7 @@ def test_conflicting_bin_is_refused_then_renamed(tmp_path) -> None:
     archive_path = tmp_path / "demo.json"
     archive.write_archive(archive_path, "demo", records)
 
-    assert (
-        cli_main(["import", str(archive_path), "--data-file", str(data_path)])
-        == 1
-    )
+    assert cli_main(["import", str(archive_path), "--data-file", str(data_path)]) == 1
     assert _dicts(JsonFileStore(data_path), "demo") == original
 
     assert (
@@ -219,9 +214,7 @@ def test_conflicting_bin_is_refused_then_renamed(tmp_path) -> None:
     reloaded = JsonFileStore(data_path)
     assert reloaded.bins() == ["demo", "demo-2"]
     assert _dicts(reloaded, "demo") == original
-    expected_import = [
-        dict(record.to_dict(), bin_id="demo-2") for record in records
-    ]
+    expected_import = [dict(record.to_dict(), bin_id="demo-2") for record in records]
     assert _dicts(reloaded, "demo-2") == expected_import
 
 
@@ -267,10 +260,7 @@ def test_cli_round_trip(tmp_path) -> None:
     assert archive_path.exists()
 
     target_path = tmp_path / "target.json"
-    assert (
-        cli_main(["import", str(archive_path), "--data-file", str(target_path)])
-        == 0
-    )
+    assert cli_main(["import", str(archive_path), "--data-file", str(target_path)]) == 0
     assert _dicts(JsonFileStore(target_path), "demo") == expected
 
 
@@ -292,11 +282,6 @@ def test_export_reports_a_corrupt_data_file(tmp_path, capsys) -> None:
     path = tmp_path / "store.json"
     path.write_text("{oops", encoding="utf-8")
     output = tmp_path / "out.json"
-    assert (
-        cli_main(
-            ["export", "demo", "-o", str(output), "--data-file", str(path)]
-        )
-        == 2
-    )
+    assert cli_main(["export", "demo", "-o", str(output), "--data-file", str(path)]) == 2
     assert "invalid JSON" in capsys.readouterr().err
     assert not output.exists()

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import contextlib
 import json
 from pathlib import Path
 
@@ -17,9 +18,7 @@ class JsonFileStore(MemoryStore):
         max_bins: int | None = None,
         max_age_days: float | None = None,
     ) -> None:
-        super().__init__(
-            limit=limit, max_bins=max_bins, max_age_days=max_age_days
-        )
+        super().__init__(limit=limit, max_bins=max_bins, max_age_days=max_age_days)
         self.path = Path(path)
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self._load()
@@ -41,19 +40,15 @@ class JsonFileStore(MemoryStore):
         bins = raw.get("bins") if isinstance(raw, dict) else None
         if not isinstance(bins, dict):
             raise ValueError(
-                f"cannot load data file {self.path}: expected an object "
-                "with a 'bins' object"
+                f"cannot load data file {self.path}: expected an object with a 'bins' object"
             )
         pinned = raw.get("pinned", [])
         if not isinstance(pinned, list):
-            raise ValueError(
-                f"cannot load data file {self.path}: 'pinned' must be a list"
-            )
+            raise ValueError(f"cannot load data file {self.path}: 'pinned' must be a list")
         for item in pinned:
             if not isinstance(item, str):
                 raise ValueError(
-                    f"cannot load data file {self.path}: "
-                    "'pinned' entries must be strings"
+                    f"cannot load data file {self.path}: 'pinned' entries must be strings"
                 )
         with self._lock:
             loaded: dict[str, list[RequestRecord]] = {}
@@ -88,10 +83,8 @@ class JsonFileStore(MemoryStore):
                 tmp.write_text(json.dumps(payload), encoding="utf-8")
                 tmp.replace(self.path)
             except OSError:
-                try:
+                with contextlib.suppress(OSError):
                     tmp.unlink()
-                except OSError:
-                    pass
                 raise
 
     def prune(self, now: float | None = None) -> list[str]:
