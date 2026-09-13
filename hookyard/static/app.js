@@ -71,19 +71,29 @@ function filterQuery() {
 async function loadBin() {
   refreshUrl();
   const seq = ++loadSeq;
-  await fetch("/api/bins", {
-    method: "POST",
-    headers: { "content-type": "application/json", ...authHeaders() },
-    body: JSON.stringify({ id: binId() }),
-  });
-  loadPins();
-  const res = await fetch(
-    `/api/bins/${encodeURIComponent(binId())}${filterQuery()}`,
-    { headers: authHeaders() },
-  );
-  if (seq !== loadSeq) return;
-  const data = await res.json();
-  renderList(data.requests || []);
+  try {
+    const created = await fetch("/api/bins", {
+      method: "POST",
+      headers: { "content-type": "application/json", ...authHeaders() },
+      body: JSON.stringify({ id: binId() }),
+    });
+    if (!created.ok) throw new Error(`create bin: HTTP ${created.status}`);
+    loadPins();
+    const res = await fetch(
+      `/api/bins/${encodeURIComponent(binId())}${filterQuery()}`,
+      { headers: authHeaders() },
+    );
+    if (seq !== loadSeq) return;
+    if (!res.ok) throw new Error(`list requests: HTTP ${res.status}`);
+    const data = await res.json();
+    renderList(data.requests || []);
+  } catch (error) {
+    if (seq !== loadSeq) return;
+    currentItems = [];
+    listEl.replaceChildren();
+    emptyEl.hidden = false;
+    emptyEl.textContent = `Cannot load this bin: ${error.message}`;
+  }
 }
 
 function renderList(items) {
@@ -94,7 +104,9 @@ function renderList(items) {
     const method = document.createElement("span");
     method.className = "method";
     method.textContent = item.method;
-    const path = document.createTextNode(item.path);
+    const path = document.createTextNode(
+      item.path + (item.query ? `?${item.query}` : ""),
+    );
     const meta = document.createElement("div");
     meta.className = "meta";
     meta.textContent = new Date(item.created_at * 1000).toLocaleTimeString();
@@ -117,10 +129,22 @@ function renderList(items) {
 async function show(id) {
   selectedId = id;
   selectedPreset = null;
-  const res = await fetch(`/api/bins/${encodeURIComponent(binId())}/${encodeURIComponent(id)}`, {
-    headers: authHeaders(),
-  });
-  const item = await res.json();
+  let item;
+  try {
+    const res = await fetch(
+      `/api/bins/${encodeURIComponent(binId())}/${encodeURIComponent(id)}`,
+      { headers: authHeaders() },
+    );
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    item = await res.json();
+  } catch (error) {
+    detailEl.replaceChildren();
+    const message = document.createElement("p");
+    message.className = "error";
+    message.textContent = `Cannot load request ${id}: ${error.message}`;
+    detailEl.appendChild(message);
+    return;
+  }
   const sigs = Object.entries(item.signatures || {})
     .map(([k, v]) => `<span class="sig ${v ? "ok" : "bad"}">${escapeHtml(k)}: ${v ? "valid" : "invalid"}</span>`)
     .join("");
@@ -154,21 +178,35 @@ async function show(id) {
     <p id="openapi-note" class="hint"></p>
     <pre id="replay-out"></pre>
   `;
-  detailEl.querySelector("h2").textContent = `${item.method} ${item.path}`;
+  const label = `${item.method} ${item.path}${item.query ? `?${item.query}` : ""}`;
+  detailEl.querySelector("h2").textContent = label;
   detailEl.querySelector(".meta").textContent = `${item.id} · ${item.size} bytes · ${item.remote}`;
   detailEl.querySelector(".headers").textContent = headers;
   detailEl.querySelector(".body").textContent = item.pretty || item.body || "";
   renderPresets();
   renderDiffOptions(id);
   document.getElementById("replay").onclick = async () => {
+    const out = document.getElementById("replay-out");
     const target = document.getElementById("target").value;
     const body = selectedPreset ? { preset: selectedPreset } : { target };
-    const out = await fetch(`/api/bins/${encodeURIComponent(binId())}/${encodeURIComponent(id)}/replay`, {
-      method: "POST",
-      headers: { "content-type": "application/json", ...authHeaders() },
-      body: JSON.stringify(body),
-    });
-    document.getElementById("replay-out").textContent = JSON.stringify(await out.json(), null, 2);
+    out.classList.remove("error");
+    out.textContent = "Replaying…";
+    try {
+      const res = await fetch(
+        `/api/bins/${encodeURIComponent(binId())}/${encodeURIComponent(id)}/replay`,
+        {
+          method: "POST",
+          headers: { "content-type": "application/json", ...authHeaders() },
+          body: JSON.stringify(body),
+        },
+      );
+      const data = await res.json().catch(() => ({ error: `HTTP ${res.status}` }));
+      out.textContent = JSON.stringify(data, null, 2);
+      if (!res.ok) out.classList.add("error");
+    } catch (error) {
+      out.textContent = `Replay failed: ${error.message}`;
+      out.classList.add("error");
+    }
   };
   suggestOpenApi(id);
 }
@@ -234,11 +272,18 @@ function renderDiffOptions(id) {
   button.onclick = async () => {
     if (!select.value) return;
     const out = document.getElementById("diff-out");
-    const res = await fetch(
-      `/api/bins/${encodeURIComponent(binId())}/diff?left=${encodeURIComponent(id)}&right=${encodeURIComponent(select.value)}`,
-      { headers: authHeaders() },
-    );
-    out.textContent = JSON.stringify(await res.json(), null, 2);
+    out.classList.remove("error");
+    try {
+      const res = await fetch(
+        `/api/bins/${encodeURIComponent(binId())}/diff?left=${encodeURIComponent(id)}&right=${encodeURIComponent(select.value)}`,
+        { headers: authHeaders() },
+      );
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      out.textContent = JSON.stringify(await res.json(), null, 2);
+    } catch (error) {
+      out.textContent = `Diff failed: ${error.message}`;
+      out.classList.add("error");
+    }
   };
 }
 
@@ -279,25 +324,41 @@ document.getElementById("create").onclick = () => {
   loadBin();
 };
 pinEl.onclick = async () => {
-  const pinned = !pinnedBins.has(binId());
-  const res = await fetch(`/api/bins/${encodeURIComponent(binId())}/pin`, {
-    method: "PUT",
-    headers: { "content-type": "application/json", ...authHeaders() },
-    body: JSON.stringify({ pinned }),
-  });
-  if (!res.ok) return;
-  const data = await res.json();
-  if (data.pinned) pinnedBins.add(binId());
-  else pinnedBins.delete(binId());
+  const bin = binId();
+  const pinned = !pinnedBins.has(bin);
+  let errorMessage = "";
+  try {
+    const res = await fetch(`/api/bins/${encodeURIComponent(bin)}/pin`, {
+      method: "PUT",
+      headers: { "content-type": "application/json", ...authHeaders() },
+      body: JSON.stringify({ pinned }),
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data = await res.json();
+    if (data.pinned) pinnedBins.add(bin);
+    else pinnedBins.delete(bin);
+  } catch (error) {
+    errorMessage = `Pin failed: ${error.message}`;
+  }
   updatePinButton();
+  if (errorMessage) pinEl.title = errorMessage;
 };
 binEl.addEventListener("input", updatePinButton);
 document.getElementById("clear").onclick = async () => {
-  await fetch(`/api/bins/${encodeURIComponent(binId())}`, { method: "DELETE", headers: authHeaders() });
-  selectedId = null;
-  selectedPreset = null;
-  detailEl.innerHTML = '<p class="empty">Waiting for webhooks…</p>';
-  await loadBin();
+  try {
+    const res = await fetch(`/api/bins/${encodeURIComponent(binId())}`, {
+      method: "DELETE",
+      headers: authHeaders(),
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    selectedId = null;
+    selectedPreset = null;
+    detailEl.innerHTML = '<p class="empty">Waiting for webhooks…</p>';
+    await loadBin();
+  } catch (error) {
+    emptyEl.hidden = false;
+    emptyEl.textContent = `Cannot clear this bin: ${error.message}`;
+  }
 };
 
 searchEl.addEventListener("input", () => {
@@ -306,16 +367,53 @@ searchEl.addEventListener("input", () => {
 });
 methodEl.addEventListener("change", loadBin);
 
-const ws = new WebSocket(wsUrl());
-ws.onmessage = (ev) => {
-  const msg = JSON.parse(ev.data);
-  if (msg.type === "request" && msg.record.bin_id === binId()) loadBin();
+let ws = null;
+let reconnectDelay = 1000;
+let reconnectTimer = 0;
+let connectedBefore = false;
+
+function connectFeed() {
+  clearTimeout(reconnectTimer);
+  ws = new WebSocket(wsUrl());
+  ws.onopen = () => {
+    reconnectDelay = 1000;
+    // Catch up on requests that arrived while the feed was down.
+    if (connectedBefore) loadBin();
+    connectedBefore = true;
+  };
+  ws.onmessage = (ev) => {
+    let msg;
+    try {
+      msg = JSON.parse(ev.data);
+    } catch {
+      return;
+    }
+    if (msg.type === "request" && msg.record && msg.record.bin_id === binId()) loadBin();
+  };
+  ws.onclose = () => {
+    reconnectTimer = setTimeout(connectFeed, reconnectDelay);
+    reconnectDelay = Math.min(reconnectDelay * 2, 15000);
+  };
+}
+
+document.getElementById("copy").onclick = async () => {
+  const button = document.getElementById("copy");
+  try {
+    await navigator.clipboard.writeText(urlEl.textContent);
+    button.textContent = "Copied";
+  } catch {
+    button.textContent = "Copy failed";
+  }
+  setTimeout(() => {
+    button.textContent = "Copy";
+  }, 1500);
 };
 
 async function init() {
   await loadPresets();
   refreshUrl();
   await loadBin();
+  connectFeed();
 }
 
 init();
