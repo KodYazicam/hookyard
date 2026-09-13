@@ -308,13 +308,13 @@ def _example_from_schema(
     if isinstance(all_of, list) and all_of:
         merged: dict[str, Any] = {}
         for part in all_of:
-            value = _example_from_schema(part, doc, depth + 1, seen)
+            value = _example_from_schema(part, doc, depth + 1, set(seen))
             if isinstance(value, dict):
                 merged.update(value)
         return merged or None
     one_of = schema.get("oneOf") or schema.get("anyOf")
     if isinstance(one_of, list) and one_of:
-        return _example_from_schema(one_of[0], doc, depth + 1, seen)
+        return _example_from_schema(one_of[0], doc, depth + 1, set(seen))
 
     kind = schema.get("type")
     if kind == "object" or "properties" in schema:
@@ -322,11 +322,11 @@ def _example_from_schema(
         if not isinstance(properties, dict):
             return {}
         return {
-            name: _example_from_schema(prop, doc, depth + 1, seen)
+            name: _example_from_schema(prop, doc, depth + 1, set(seen))
             for name, prop in properties.items()
         }
     if kind == "array":
-        item = _example_from_schema(schema.get("items"), doc, depth + 1, seen)
+        item = _example_from_schema(schema.get("items"), doc, depth + 1, set(seen))
         return [item] if item is not None else []
     if kind == "string":
         return _FORMAT_EXAMPLES.get(str(schema.get("format")), "string")
