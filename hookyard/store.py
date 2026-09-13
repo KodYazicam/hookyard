@@ -353,7 +353,9 @@ def record_from_dict(bin_id: str, item: Any, *, strict: bool = False) -> Request
     ):
         raise ValueError("'created_at' must be a non-negative number")
 
-    size = item.get("size", len(body.encode("utf-8")))
+    # Encode lazily: a body with a lone surrogate cannot be encoded, and an
+    # eager default would fail even when 'size' is present.
+    size = item["size"] if "size" in item else len(body.encode("utf-8"))
     if isinstance(size, bool) or not isinstance(size, int) or size < 0:
         raise ValueError("'size' must be a non-negative integer")
 
