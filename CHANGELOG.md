@@ -5,55 +5,6 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
-
-### Added
-
-- `DELETE /api/bins/{id}/{req}` and a **Delete request** button in the detail
-  pane to remove one captured request without clearing its bin; the bin and
-  its pin stay.
-- The bin field suggests existing bins, and the UI ships an inline favicon so
-  a token-protected inspector no longer answers `/favicon.ico` with 401.
-
-### Changed
-
-- Documentation now consistently mentions YAML OpenAPI support, and the pull
-  request and bug report templates use this project's Python tooling instead
-  of leftover Node/npm commands.
-
-### Fixed
-
-- Signature verification rejects non-ASCII signature headers instead of
-  raising `TypeError`: a crafted `X-Hub-Signature-256` (or Stripe/Slack
-  equivalent) of the expected length made the catch endpoint return 500 and
-  lose the webhook.
-- Replay decodes gzip and deflate response bodies (bounded to 64 KB) instead
-  of showing compressed bytes as text; unsupported encodings and corrupt
-  streams are returned unchanged.
-- Replay accepts IPv6 loopback again: `::1`, `localhost` names that resolve to
-  it, and `::ffff:127.0.0.1` were rejected because `ipaddress` classifies them
-  as reserved. 6to4 and Teredo addresses are now classified by the IPv4
-  address they embed, so cloud metadata stays blocked through transition
-  mechanisms.
-- Captured text that is not UTF-8 encodable (a lone surrogate in a hand-edited
-  data file or archive) no longer crashes replay or request diffing, and
-  `record_from_dict` no longer encodes a body that already carries a size.
-- The UI clears the selection and detail pane when the active bin changes,
-  instead of leaving the previous bin's request (and its replay, diff, and pin
-  actions) open.
-- The Docker image creates `/data` owned by the runtime uid `10001`, so a fresh
-  named volume no longer makes the first capture fail with a permission error.
-  A `.dockerignore` keeps local data files and caches out of the build context.
-- `Hub.broadcast` walks a snapshot of its WebSocket clients, so a disconnect
-  during an awaited send cannot skip the remaining clients.
-- `HOOKYARD_URL` with a query string or fragment is rejected instead of
-  producing broken API paths; archive and pin CLI commands report data-file
-  I/O errors instead of a traceback; `POST /api/bins` rejects an explicitly
-  empty id; `MemoryStore` rejects a non-positive limit.
-- Archive import refuses an archive with more requests than a bin keeps
-  instead of silently truncating it, and MCP replay waits 30 seconds for the
-  inspector (which may use its full 10-second replay timeout) instead of 10.
-
 ## [1.1.0] - 2026-12-16
 
 ### Added
@@ -110,12 +61,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Read-only `hookyard mcp` server for MCP clients.
 - MCP tools: `health`, `list_bins`, `list_requests`, and `get_request`.
 - Optional `mcp` and `discord` extras for editable installs.
+- `DELETE /api/bins/{id}/{req}` and a **Delete request** button in the detail
+  pane to remove one captured request without clearing its bin; the bin and
+  its pin stay.
+- The bin field suggests existing bins, and the UI ships an inline favicon so
+  a token-protected inspector no longer answers `/favicon.ico` with 401.
 
 ### Changed
 
 - The tree is formatted with `ruff format` and linted with a pinned ruff
   configuration; CI runs `ruff check` and `ruff format --check` alongside the
   test matrix.
+- Documentation now consistently mentions YAML OpenAPI support, and the pull
+  request and bug report templates use this project's Python tooling instead
+  of leftover Node/npm commands.
 
 ### Fixed
 
@@ -150,6 +109,36 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A data file that exists but is not valid JSON now fails loudly instead of
   being silently replaced by the next capture; individual invalid records are
   still skipped.
+- Signature verification rejects non-ASCII signature headers instead of
+  raising `TypeError`: a crafted `X-Hub-Signature-256` (or Stripe/Slack
+  equivalent) of the expected length made the catch endpoint return 500 and
+  lose the webhook.
+- Replay decodes gzip and deflate response bodies (bounded to 64 KB) instead
+  of showing compressed bytes as text; unsupported encodings and corrupt
+  streams are returned unchanged.
+- Replay accepts IPv6 loopback again: `::1`, `localhost` names that resolve to
+  it, and `::ffff:127.0.0.1` were rejected because `ipaddress` classifies them
+  as reserved. 6to4 and Teredo addresses are now classified by the IPv4
+  address they embed, so cloud metadata stays blocked through transition
+  mechanisms.
+- Captured text that is not UTF-8 encodable (a lone surrogate in a hand-edited
+  data file or archive) no longer crashes replay or request diffing, and
+  `record_from_dict` no longer encodes a body that already carries a size.
+- The UI clears the selection and detail pane when the active bin changes,
+  instead of leaving the previous bin's request (and its replay, diff, and pin
+  actions) open.
+- The Docker image creates `/data` owned by the runtime uid `10001`, so a fresh
+  named volume no longer makes the first capture fail with a permission error.
+  A `.dockerignore` keeps local data files and caches out of the build context.
+- `Hub.broadcast` walks a snapshot of its WebSocket clients, so a disconnect
+  during an awaited send cannot skip the remaining clients.
+- `HOOKYARD_URL` with a query string or fragment is rejected instead of
+  producing broken API paths; archive and pin CLI commands report data-file
+  I/O errors instead of a traceback; `POST /api/bins` rejects an explicitly
+  empty id; `MemoryStore` rejects a non-positive limit.
+- Archive import refuses an archive with more requests than a bin keeps
+  instead of silently truncating it, and MCP replay waits 30 seconds for the
+  inspector (which may use its full 10-second replay timeout) instead of 10.
 
 ### Security
 
