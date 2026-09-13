@@ -17,7 +17,7 @@ import pytest
 from fastapi import WebSocketDisconnect
 from fastapi.testclient import TestClient
 
-from hookyard.app import create_app
+from hookyard.app import Hub, create_app
 from hookyard.cli import build_parser
 from hookyard.cli import main as cli_main
 from hookyard.persist import JsonFileStore
@@ -751,6 +751,38 @@ def test_cli_forwards_a_valid_port(monkeypatch) -> None:
     assert calls["port"] == 65535
 
 
+def test_hub_broadcast_survives_a_client_disconnecting_mid_send() -> None:
+    async def scenario() -> list[str]:
+        hub = Hub()
+        received: list[str] = []
+
+        class FakeClient:
+            def __init__(self, name: str) -> None:
+                self.name = name
+
+            async def send_json(self, payload: dict) -> None:
+                received.append(self.name)
+                if self.name == "first":
+                    hub.clients.remove(first)  # type: ignore[arg-type]
+
+        first = FakeClient("first")
+        second = FakeClient("second")
+        hub.clients = [first, second]  # type: ignore[list-item]
+        await hub.broadcast({"type": "request"})
+        return received
+
+    # Removing the current element while walking the live list would skip
+    # the next client.
+    assert asyncio.run(scenario()) == ["first", "second"]
+
+
+def test_memory_store_rejects_a_non_positive_limit() -> None:
+    with pytest.raises(ValueError, match="limit"):
+        MemoryStore(limit=0)
+    with pytest.raises(ValueError, match="limit"):
+        MemoryStore(limit=True)
+
+
 def test_invalid_bin_id() -> None:
     app = create_app()
     client = TestClient(app)
@@ -763,4 +795,5 @@ def test_bin_id_validation_requires_the_whole_string() -> None:
     assert client.post("/b/" + "a" * 65, content=b"x").status_code == 400
     assert client.post("/api/bins", json={"id": "demo\n"}).status_code == 400
     assert client.post("/api/bins", json={"id": "a" * 65}).status_code == 400
+    assert client.post("/api/bins", json={"id": ""}).status_code == 400
     assert client.post("/api/bins", json={"id": "demo.1-_x"}).status_code == 200

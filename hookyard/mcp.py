@@ -56,6 +56,8 @@ def _base_url() -> str:
         raise ValueError("HOOKYARD_URL must use http:// or https://")
     if parts.username or parts.password:
         raise ValueError("HOOKYARD_URL must not contain credentials; use HOOKYARD_TOKEN")
+    if parts.query or parts.fragment:
+        raise ValueError("HOOKYARD_URL must not contain a query string or fragment")
     hostname = (parts.hostname or "").lower()
     if hostname not in LOOPBACK_HOSTS:
         raise ValueError("HOOKYARD_URL must point to loopback (127.0.0.1, localhost, or ::1)")
