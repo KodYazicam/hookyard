@@ -630,6 +630,33 @@ def test_discord_ping_requires_key() -> None:
     assert res.status_code == 401
 
 
+def test_slack_url_verification_echoes_the_challenge() -> None:
+    client = TestClient(create_app())
+    body = b'{"type":"url_verification","challenge":"abc123"}'
+    res = client.post("/b/slack", content=body, headers={"content-type": "application/json"})
+    assert res.status_code == 200
+    assert res.json() == {"challenge": "abc123"}
+    # The handshake is still captured like any other webhook.
+    stored = client.get("/api/bins/slack").json()["requests"]
+    assert len(stored) == 1
+    assert stored[0]["body"] == body.decode()
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        b'{"type":"url_verification"}',
+        b'{"type":"url_verification","challenge":42}',
+        b'{"type":"event_callback","challenge":"abc"}',
+    ],
+)
+def test_slack_url_verification_requires_a_string_challenge(payload: bytes) -> None:
+    client = TestClient(create_app())
+    res = client.post("/b/slack", content=payload, headers={"content-type": "application/json"})
+    assert res.status_code == 200
+    assert res.json()["ok"] is True
+
+
 def test_json_non_object_bodies_are_captured_once() -> None:
     app = create_app()
     client = TestClient(app)
