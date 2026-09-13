@@ -84,6 +84,25 @@ def _cookie_value_ok(token: str) -> bool:
     return bool(COOKIE_VALUE_RE.fullmatch(token))
 
 
+class SafeJSONResponse(JSONResponse):
+    """JSON response that cannot fail on text UTF-8 cannot encode.
+
+    A captured body may contain an unpaired surrogate (a hand-edited data
+    file or an imported archive). Starlette encodes JSON with
+    ``ensure_ascii=False``, which raises ``UnicodeEncodeError`` for those;
+    replacing only the unencodable characters keeps the rest readable.
+    """
+
+    def render(self, content: Any) -> bytes:
+        return json.dumps(
+            content,
+            ensure_ascii=False,
+            allow_nan=False,
+            indent=None,
+            separators=(",", ":"),
+        ).encode("utf-8", errors="replace")
+
+
 def _token_ok(request: Request, token: str | None) -> bool:
     if not token:
         return True
@@ -114,7 +133,12 @@ def create_app(
         operations(openapi_spec, openapi_base_url) if openapi_spec else []
     )
     presets = {preset.name: preset for preset in (replay_presets or [])}
-    app = FastAPI(title="hookyard", docs_url=None, redoc_url=None)
+    app = FastAPI(
+        title="hookyard",
+        docs_url=None,
+        redoc_url=None,
+        default_response_class=SafeJSONResponse,
+    )
     app.state.store = store
     app.state.secrets = secrets
     app.state.hub = hub
@@ -137,7 +161,7 @@ def create_app(
             return await call_next(request)
         if not _token_ok(request, token):
             if path.startswith(("/api", "/ws")):
-                return JSONResponse({"error": "unauthorized"}, status_code=401)
+                return SafeJSONResponse({"error": "unauthorized"}, status_code=401)
             html = (
                 "<!doctype html><meta charset=utf-8><title>hookyard</title>"
                 "<p>This inspector is token-protected. Open "
@@ -169,10 +193,12 @@ def create_app(
     ) -> Response:
         bin_id = (payload or {}).get("id")
         if bin_id is not None and not isinstance(bin_id, str):
-            return JSONResponse({"error": "id must be a string"}, status_code=400)
+            return SafeJSONResponse({"error": "id must be a string"}, status_code=400)
         if bin_id is not None and not BIN_ID_RE.fullmatch(bin_id):
-            return JSONResponse({"error": "id must match [A-Za-z0-9._-]{1,64}"}, status_code=400)
-        return JSONResponse({"id": store.create_bin(bin_id)})
+            return SafeJSONResponse(
+                {"error": "id must match [A-Za-z0-9._-]{1,64}"}, status_code=400
+            )
+        return SafeJSONResponse({"id": store.create_bin(bin_id)})
 
     @app.get("/api/bins")
     async def list_bins() -> dict[str, list[str]]:
@@ -193,7 +219,7 @@ def create_app(
         query_text = (q or "").strip()
         method_filter = (method or "").strip().upper()
         if method_filter and not HTTP_METHOD_RE.match(method_filter):
-            return JSONResponse(
+            return SafeJSONResponse(
                 {"error": "method must be a valid HTTP method token"},
                 status_code=400,
             )
@@ -203,9 +229,9 @@ def create_app(
             try:
                 max_items = int(limit)
             except ValueError:
-                return JSONResponse({"error": "limit must be an integer"}, status_code=400)
+                return SafeJSONResponse({"error": "limit must be an integer"}, status_code=400)
             if max_items < 1:
-                return JSONResponse({"error": "limit must be >= 1"}, status_code=400)
+                return SafeJSONResponse({"error": "limit must be >= 1"}, status_code=400)
         max_items = min(max_items, store.limit, MAX_LIMIT)
         records = store.list(
             bin_id,
@@ -228,7 +254,7 @@ def create_app(
     @app.delete("/api/bins/{bin_id}/{request_id}")
     async def delete_request(bin_id: str, request_id: str) -> Response:
         if not store.delete(bin_id, request_id):
-            return JSONResponse({"error": "not found"}, status_code=404)
+            return SafeJSONResponse({"error": "not found"}, status_code=404)
         return {"deleted": True, "bin": bin_id, "id": request_id}
 
     @app.get("/api/bins/{bin_id}/diff")
@@ -238,14 +264,14 @@ def create_app(
         right: str | None = None,
     ) -> Response:
         if not left or not right:
-            return JSONResponse(
+            return SafeJSONResponse(
                 {"error": "left and right request ids are required"},
                 status_code=400,
             )
         left_record = store.get(bin_id, left)
         right_record = store.get(bin_id, right)
         if not left_record or not right_record:
-            return JSONResponse({"error": "not found"}, status_code=404)
+            return SafeJSONResponse({"error": "not found"}, status_code=404)
         return {"bin": bin_id, **diff_requests(left_record, right_record)}
 
     @app.put("/api/bins/{bin_id}/pin")
@@ -255,9 +281,9 @@ def create_app(
     ) -> Response:
         pinned = (payload or {}).get("pinned", True)
         if not isinstance(pinned, bool):
-            return JSONResponse({"error": "pinned must be a boolean"}, status_code=400)
+            return SafeJSONResponse({"error": "pinned must be a boolean"}, status_code=400)
         if bin_id not in store.bins():
-            return JSONResponse({"error": "not found"}, status_code=404)
+            return SafeJSONResponse({"error": "not found"}, status_code=404)
         try:
             if pinned:
                 store.pin(bin_id)
@@ -265,17 +291,17 @@ def create_app(
                 store.unpin(bin_id)
         except KeyError:
             # The bin was pruned between the check and the pin.
-            return JSONResponse({"error": "not found"}, status_code=404)
+            return SafeJSONResponse({"error": "not found"}, status_code=404)
         return {"bin": bin_id, "pinned": store.is_pinned(bin_id)}
 
     @app.get("/api/bins/{bin_id}/{request_id}")
     async def get_request(bin_id: str, request_id: str) -> Response:
         record = store.get(bin_id, request_id)
         if not record:
-            return JSONResponse({"error": "not found"}, status_code=404)
+            return SafeJSONResponse({"error": "not found"}, status_code=404)
         data = record.to_dict()
         data["pretty"] = pretty_json(record.body)
-        return JSONResponse(data)
+        return SafeJSONResponse(data)
 
     @app.get("/api/bins/{bin_id}/{request_id}/curl")
     async def curl_for_request(
@@ -286,24 +312,24 @@ def create_app(
     ) -> Response:
         record = store.get(bin_id, request_id)
         if not record:
-            return JSONResponse({"error": "not found"}, status_code=404)
+            return SafeJSONResponse({"error": "not found"}, status_code=404)
         resolved = (target or "").strip() or DEFAULT_CURL_TARGET
         if len(resolved) > MAX_CURL_TARGET:
-            return JSONResponse({"error": "target is too long"}, status_code=400)
+            return SafeJSONResponse({"error": "target is too long"}, status_code=400)
         try:
             parsed = urlparse(resolved)
         except ValueError:
             # A malformed IPv6 literal raises instead of returning a URL.
-            return JSONResponse({"error": "target must be an http(s) URL"}, status_code=400)
+            return SafeJSONResponse({"error": "target must be an http(s) URL"}, status_code=400)
         if parsed.scheme not in {"http", "https"} or not parsed.netloc:
-            return JSONResponse({"error": "target must be an http(s) URL"}, status_code=400)
+            return SafeJSONResponse({"error": "target must be an http(s) URL"}, status_code=400)
         return {"curl": curl_command(record, resolved, redact_sensitive=redact)}
 
     @app.get("/api/bins/{bin_id}/{request_id}/openapi")
     async def openapi_match(bin_id: str, request_id: str) -> Response:
         record = store.get(bin_id, request_id)
         if not record:
-            return JSONResponse({"error": "not found"}, status_code=404)
+            return SafeJSONResponse({"error": "not found"}, status_code=404)
         if not openapi_operations:
             return {"matched": False, "reason": "no OpenAPI spec loaded"}
         operation = match_operation(openapi_operations, record.method, record.path)
@@ -319,19 +345,19 @@ def create_app(
     async def replay_request(bin_id: str, request_id: str, payload: dict[str, Any]) -> Response:
         record = store.get(bin_id, request_id)
         if not record:
-            return JSONResponse({"error": "not found"}, status_code=404)
+            return SafeJSONResponse({"error": "not found"}, status_code=404)
         target = payload.get("target")
         preset_name = payload.get("preset")
         preset: ReplayPreset | None = None
         extra_headers: dict[str, str] | None = None
         if preset_name is not None:
             if target is not None:
-                return JSONResponse(
+                return SafeJSONResponse(
                     {"error": "send target or preset, not both"},
                     status_code=400,
                 )
             if not isinstance(preset_name, str) or preset_name not in presets:
-                return JSONResponse({"error": "unknown preset"}, status_code=400)
+                return SafeJSONResponse({"error": "unknown preset"}, status_code=400)
             preset = presets[preset_name]
             target = preset.target
             if preset.sign:
@@ -343,17 +369,17 @@ def create_app(
                         hmac_header,
                     )
                 except ValueError as error:
-                    return JSONResponse({"error": str(error)}, status_code=400)
+                    return SafeJSONResponse({"error": str(error)}, status_code=400)
         if target is not None and not isinstance(target, str):
-            return JSONResponse({"error": "target must be a string"}, status_code=400)
+            return SafeJSONResponse({"error": "target must be a string"}, status_code=400)
         if not target:
-            return JSONResponse({"error": "target required"}, status_code=400)
+            return SafeJSONResponse({"error": "target required"}, status_code=400)
         limiter: ReplayLimiter = app.state.replay_limiter
         audit: ReplayAudit = app.state.replay_audit
         allowed, retry_after = limiter.acquire()
         if not allowed:
             audit.record(bin_id, target, 429)
-            return JSONResponse(
+            return SafeJSONResponse(
                 {
                     "error": "replay rate limit exceeded",
                     "limit": limiter.limit,
@@ -379,7 +405,7 @@ def create_app(
         if preset is not None:
             result["preset"] = preset.name
             result["signed"] = preset.sign
-        return JSONResponse(result)
+        return SafeJSONResponse(result)
 
     @app.get("/api/replay-audit")
     async def replay_audit(limit: str | None = None) -> Response:
@@ -389,9 +415,9 @@ def create_app(
             try:
                 max_items = int(limit)
             except ValueError:
-                return JSONResponse({"error": "limit must be an integer"}, status_code=400)
+                return SafeJSONResponse({"error": "limit must be an integer"}, status_code=400)
             if max_items < 1:
-                return JSONResponse({"error": "limit must be >= 1"}, status_code=400)
+                return SafeJSONResponse({"error": "limit must be >= 1"}, status_code=400)
         max_items = min(max_items, AUDIT_BUFFER_SIZE)
         return {"entries": app.state.replay_audit.recent(max_items)}
 
@@ -429,13 +455,13 @@ def create_app(
     )
     async def catch(bin_id: str, request: Request, path: str = "") -> Response:
         if not BIN_ID_RE.fullmatch(bin_id):
-            return JSONResponse({"error": "invalid bin id"}, status_code=400)
+            return SafeJSONResponse({"error": "invalid bin id"}, status_code=400)
         chunks: list[bytes] = []
         total = 0
         async for chunk in request.stream():
             total += len(chunk)
             if total > MAX_BODY:
-                return JSONResponse({"error": "body too large"}, status_code=413)
+                return SafeJSONResponse({"error": "body too large"}, status_code=413)
             chunks.append(chunk)
         body = b"".join(chunks)
         if bin_id not in store.bins():
@@ -464,7 +490,7 @@ def create_app(
                         # Slack's Events API handshake: echo the challenge.
                         challenge = parsed.get("challenge")
                         if isinstance(challenge, str):
-                            return JSONResponse({"challenge": challenge})
+                            return SafeJSONResponse({"challenge": challenge})
                     ping_type = parsed.get("type")
                     if (
                         isinstance(ping_type, int)
@@ -472,17 +498,19 @@ def create_app(
                         and ping_type == 1
                     ):
                         if "discord" not in secrets:
-                            return JSONResponse(
+                            return SafeJSONResponse(
                                 {"error": "discord public key is required to ACK PINGs"},
                                 status_code=401,
                             )
                         if signatures.get("discord"):
-                            return JSONResponse({"type": 1})
-                        return JSONResponse({"error": "invalid discord signature"}, status_code=401)
+                            return SafeJSONResponse({"type": 1})
+                        return SafeJSONResponse(
+                            {"error": "invalid discord signature"}, status_code=401
+                        )
             except (json.JSONDecodeError, RecursionError):
                 # Deeply nested JSON exhausts the scanner; it was still a
                 # valid capture, so answer normally instead of failing.
                 pass
-        return JSONResponse({"ok": True, "id": record.id, "bin": bin_id})
+        return SafeJSONResponse({"ok": True, "id": record.id, "bin": bin_id})
 
     return app
