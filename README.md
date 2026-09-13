@@ -348,7 +348,8 @@ Without a key, PING returns `401`. That stops a public bind from being used as a
 
 `hookyard mcp` exposes a running inspector to MCP clients over stdio. Most
 tools are read-only: they list bins, search requests, read one request,
-suggest replay targets, and list presets. It cannot clear an individual bin.
+compare two requests, suggest replay targets, list presets, and read the replay
+audit. It cannot clear an individual bin.
 `export_bin` writes a portable archive file; `import_bin` validates an archive
 and writes it to the data file named by `HOOKYARD_DATA_FILE` (the same file the
 inspector uses with `--data-file`). `prune_bins` applies `HOOKYARD_MAX_BINS` /
@@ -381,6 +382,8 @@ hookyard mcp
 | `get_request` | Read one request with headers, body, and signature results. |
 | `suggest_replay` | Match the request to the loaded OpenAPI spec and suggest a target. |
 | `list_presets` | List replay presets (names, targets, providers; no secrets). |
+| `diff_requests` | Compare two captured requests in one bin (scalars, headers, unified body diff). |
+| `list_replay_audit` | Recent replay attempts (`time`, `bin`, `host`, `status` only). |
 | `pin_bin` | Pin or unpin a bin so retention keeps it. |
 | `export_bin` | Write one bin to a portable, versioned JSON archive. Requires `HOOKYARD_DATA_FILE`. |
 | `import_bin` | Import an archive; `rename: true` resolves an existing bin name. Requires `HOOKYARD_DATA_FILE`. |
