@@ -4,6 +4,8 @@ import asyncio
 import base64
 import hashlib
 import hmac
+import importlib
+import ipaddress
 import json
 import socket
 import threading
@@ -138,6 +140,37 @@ def test_host_allowed_blocks_public_and_metadata() -> None:
     assert not ok
     ok, _ = host_allowed("8.8.8.8", True)
     assert ok
+
+
+def test_host_allowed_allows_ipv6_and_mapped_loopback() -> None:
+    for host in ("::1", "[::1]", "::ffff:127.0.0.1"):
+        ok, reason = host_allowed(host, False)
+        assert ok, (host, reason)
+
+
+def test_host_allowed_accepts_localhost_with_ipv6(monkeypatch: pytest.MonkeyPatch) -> None:
+    def fake(hostname: str) -> list:
+        assert hostname == "localhost"
+        return [ipaddress.ip_address("::1"), ipaddress.ip_address("127.0.0.1")]
+
+    replay_module = importlib.import_module("hookyard.replay")
+    monkeypatch.setattr(replay_module, "_resolve_ips", fake)
+    ok, reason = host_allowed("localhost", False)
+    assert ok, reason
+
+
+def test_host_allowed_blocks_metadata_hidden_in_transition_addresses() -> None:
+    six_to_four = "2002:a9fe:a9fe::1"  # 6to4 wrapping 169.254.169.254
+    teredo = "2001:0:4136:e378:8000:63bf:5601:5601"  # client ~169.254.169.254
+    for host in (six_to_four, teredo):
+        ok, reason = host_allowed(host, True)
+        assert not ok, (host, reason)
+
+
+def test_host_allowed_requires_remote_opt_in_for_public_transition_addresses() -> None:
+    host = "2002:0808:0808::1"  # 6to4 wrapping 8.8.8.8
+    assert not host_allowed(host, False)[0]
+    assert host_allowed(host, True)[0]
 
 
 def test_replay_blocks_redirect_to_metadata() -> None:
