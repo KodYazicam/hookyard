@@ -410,7 +410,7 @@ def test_oversized_body_is_rejected_without_storing(monkeypatch) -> None:
     monkeypatch.setattr("hookyard.app.MAX_BODY", 16)
     client = TestClient(create_app())
     assert client.post("/b/big", content=b"x" * 17).status_code == 413
-    assert client.get("/api/bins").json() == {"bins": []}
+    assert client.get("/api/bins").json() == {"bins": [], "pinned": []}
     assert client.post("/b/big", content=b"x" * 16).status_code == 200
 
 
