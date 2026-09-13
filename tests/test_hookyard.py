@@ -402,6 +402,29 @@ def test_api_limit_filter() -> None:
     assert client.get("/api/bins/limited", params={"limit": 0}).status_code == 400
 
 
+def test_api_can_omit_request_bodies() -> None:
+    client = TestClient(create_app())
+    client.post(
+        "/b/demo",
+        content=b'{"secret":1}',
+        headers={"content-type": "application/json"},
+    )
+    full = client.get("/api/bins/demo").json()["requests"][0]
+    assert full["body"] == '{"secret":1}'
+    lean = client.get(
+        "/api/bins/demo", params={"include_body": "false"}
+    ).json()["requests"][0]
+    assert "body" not in lean
+    assert lean["id"] == full["id"]
+    assert lean["headers"] == full["headers"]
+    assert lean["size"] == full["size"]
+    assert lean["signatures"] == full["signatures"]
+    assert (
+        client.get("/api/bins/demo", params={"include_body": "maybe"}).status_code
+        == 422
+    )
+
+
 def test_token_protects_ui_not_catch() -> None:
     app = create_app(token="s3cret")
     client = TestClient(app)

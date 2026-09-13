@@ -160,6 +160,7 @@ def create_app(
         q: str | None = None,
         method: str | None = None,
         limit: str | None = None,
+        include_body: bool = True,
     ) -> Response:
         query_text = (q or "").strip()
         method_filter = (method or "").strip().upper()
@@ -184,7 +185,13 @@ def create_app(
             q=query_text or None,
             method=method_filter or None,
         )
-        return {"bin": bin_id, "requests": [r.to_dict() for r in records]}
+        rows = []
+        for record in records:
+            data = record.to_dict()
+            if not include_body:
+                data.pop("body", None)
+            rows.append(data)
+        return {"bin": bin_id, "requests": rows}
 
     @app.delete("/api/bins/{bin_id}")
     async def clear_bin(bin_id: str) -> dict[str, int]:
