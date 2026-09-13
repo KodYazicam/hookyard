@@ -10,6 +10,7 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
+from fastapi import WebSocketDisconnect
 from fastapi.testclient import TestClient
 
 from hookyard.app import create_app
@@ -23,6 +24,7 @@ from hookyard.replay import (
     replay,
 )
 from hookyard.cli import build_parser
+from hookyard.cli import main as cli_main
 
 
 def test_github_signature() -> None:
@@ -335,6 +337,39 @@ def test_token_protects_ui_not_catch() -> None:
     assert caught.status_code == 200
 
 
+def test_token_compare_accepts_non_ascii_tokens() -> None:
+    client = TestClient(create_app(token="sëcret"))
+    # Check the wrong token first: a successful query sets an auth cookie.
+    assert client.get("/api/bins", params={"token": "secret"}).status_code == 401
+    assert client.get("/api/bins", params={"token": "sëcret"}).status_code == 200
+
+
+def test_websocket_auth_accepts_the_http_token_sources() -> None:
+    client = TestClient(create_app(token="tok"))
+    for url, kwargs in (
+        ("/ws?token=tok", {}),
+        ("/ws", {"headers": {"authorization": "Bearer tok"}}),
+        ("/ws", {"headers": {"cookie": 'hookyard_token="tok"'}}),
+    ):
+        with client.websocket_connect(url, **kwargs) as ws:
+            ws.send_text("ping")
+
+
+@pytest.mark.parametrize(
+    "url, kwargs",
+    [
+        ("/ws?token=nope", {}),
+        ("/ws", {"headers": {"authorization": "Bearer nope"}}),
+        ("/ws", {"headers": {"cookie": "hookyard_token=nope"}}),
+    ],
+)
+def test_websocket_auth_rejects_bad_tokens(url, kwargs) -> None:
+    client = TestClient(create_app(token="tok"))
+    with pytest.raises(WebSocketDisconnect):
+        with client.websocket_connect(url, **kwargs):
+            pass
+
+
 def test_discord_ping_requires_key() -> None:
     app = create_app()
     client = TestClient(app)
@@ -365,6 +400,27 @@ def test_json_file_store(tmp_path) -> None:
     assert rows[0].body == '{"ok":true}'
     again.clear("demo")
     assert JsonFileStore(path).list("demo") == []
+
+
+def test_clear_unknown_bin_does_not_create_it() -> None:
+    store = MemoryStore()
+    assert store.clear("ghost") == 0
+    assert store.bins() == []
+
+
+def test_delete_unknown_bin_does_not_create_it() -> None:
+    client = TestClient(create_app())
+    assert client.delete("/api/bins/ghost").json() == {"cleared": 0}
+    assert client.get("/api/bins").json() == {"bins": [], "pinned": []}
+
+
+def test_json_store_clear_unknown_bin_keeps_the_file_bins(tmp_path) -> None:
+    path = tmp_path / "store.json"
+    store = JsonFileStore(path)
+    store.create_bin("demo")
+
+    assert store.clear("ghost") == 0
+    assert JsonFileStore(path).bins() == ["demo"]
 
 
 def test_corrupt_data_file_fails_loudly_and_is_preserved(tmp_path) -> None:
@@ -438,6 +494,27 @@ def test_cli_parser() -> None:
     assert args.port == 9999
     assert args.version
     assert args.token == "abc"
+
+
+@pytest.mark.parametrize("port", ["0", "-1", "65536", "70000"])
+def test_cli_rejects_out_of_range_ports(port, monkeypatch, capsys) -> None:
+    def must_not_start(*args, **kwargs):
+        raise AssertionError("uvicorn must not start for an invalid port")
+
+    monkeypatch.setattr("uvicorn.run", must_not_start)
+    assert cli_main(["--port", port]) == 2
+    assert "--port" in capsys.readouterr().err
+
+
+def test_cli_forwards_a_valid_port(monkeypatch) -> None:
+    calls = {}
+    monkeypatch.setattr("hookyard.app.create_app", lambda **kwargs: object())
+    monkeypatch.setattr(
+        "uvicorn.run", lambda app, **kwargs: calls.update(kwargs)
+    )
+
+    assert cli_main(["--port", "65535"]) == 0
+    assert calls["port"] == 65535
 
 
 def test_invalid_bin_id() -> None:
