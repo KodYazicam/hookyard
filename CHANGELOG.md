@@ -31,6 +31,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   measured after UTF-8 replacement), `new_record` tolerates lone surrogates
   and accepts an explicit size, and `MemoryStore.import_bin` refuses more
   records than the per-bin limit instead of silently truncating.
+- Deeply nested JSON webhooks are captured and acknowledged instead of
+  returning 500 from the `RecursionError` raised by the JSON scanner.
+- A WebSocket client that fails on a binary frame (or any other receive
+  error) is removed from the broadcast hub instead of lingering until the
+  next send.
+- OpenAPI version validation accepts only `3.0`/`3.1` with an optional patch
+  number, so `3.10.0` or `3.1abc` no longer pass a prefix check.
+- MCP archive tools report data-file `OSError`s (unreadable file, failed
+  write) as clean errors, and HTTP error streams are closed after reading.
+- `JsonFileStore` creates the data file's parent directory on the first write
+  instead of when it is opened, so read-only commands leave no directories
+  behind.
+- Discord PING detection requires an integer `type`, so `{"type": true}` is
+  captured like any other payload.
+- `hookyard pin` and `--unpin` report whether the pin actually changed, and
+  `kodyaz openapi --help` mentions YAML specs.
 
 ### Security
 

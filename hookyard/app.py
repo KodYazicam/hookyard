@@ -393,6 +393,10 @@ def create_app(
             while True:
                 await ws.receive_text()
         except WebSocketDisconnect:
+            pass
+        finally:
+            # A binary frame or any other receive error also ends the loop;
+            # never leave the socket registered in the hub.
             hub.disconnect(ws)
 
     @app.api_route(
@@ -441,7 +445,12 @@ def create_app(
                         challenge = parsed.get("challenge")
                         if isinstance(challenge, str):
                             return JSONResponse({"challenge": challenge})
-                    if parsed.get("type") == 1:
+                    ping_type = parsed.get("type")
+                    if (
+                        isinstance(ping_type, int)
+                        and not isinstance(ping_type, bool)
+                        and ping_type == 1
+                    ):
                         if "discord" not in secrets:
                             return JSONResponse(
                                 {"error": "discord public key is required to ACK PINGs"},
@@ -450,7 +459,9 @@ def create_app(
                         if signatures.get("discord"):
                             return JSONResponse({"type": 1})
                         return JSONResponse({"error": "invalid discord signature"}, status_code=401)
-            except json.JSONDecodeError:
+            except (json.JSONDecodeError, RecursionError):
+                # Deeply nested JSON exhausts the scanner; it was still a
+                # valid capture, so answer normally instead of failing.
                 pass
         return JSONResponse({"ok": True, "id": record.id, "bin": bin_id})
 
