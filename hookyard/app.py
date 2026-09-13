@@ -327,10 +327,16 @@ def create_app(
     async def catch(bin_id: str, request: Request, path: str = "") -> Response:
         if not BIN_ID_RE.match(bin_id):
             return JSONResponse({"error": "invalid bin id"}, status_code=400)
-        store.create_bin(bin_id)
-        body = await request.body()
-        if len(body) > MAX_BODY:
-            return JSONResponse({"error": "body too large"}, status_code=413)
+        chunks: list[bytes] = []
+        total = 0
+        async for chunk in request.stream():
+            total += len(chunk)
+            if total > MAX_BODY:
+                return JSONResponse({"error": "body too large"}, status_code=413)
+            chunks.append(chunk)
+        body = b"".join(chunks)
+        if bin_id not in store.bins():
+            store.create_bin(bin_id)
         headers = {k: v for k, v in request.headers.items()}
         signatures = inspect_headers(body, headers, secrets, hmac_header)
         record = new_record(

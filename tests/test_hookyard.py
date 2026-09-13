@@ -3,6 +3,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import hmac
+import json
 import socket
 import threading
 import time
@@ -364,6 +365,72 @@ def test_json_file_store(tmp_path) -> None:
     assert rows[0].body == '{"ok":true}'
     again.clear("demo")
     assert JsonFileStore(path).list("demo") == []
+
+
+def test_corrupt_data_file_fails_loudly_and_is_preserved(tmp_path) -> None:
+    path = tmp_path / "store.json"
+    path.write_text("{not json", encoding="utf-8")
+    with pytest.raises(ValueError, match="invalid JSON"):
+        JsonFileStore(path)
+    assert path.read_text(encoding="utf-8") == "{not json"
+
+
+def test_non_object_data_file_fails_loudly(tmp_path) -> None:
+    path = tmp_path / "store.json"
+    path.write_text("[]", encoding="utf-8")
+    with pytest.raises(ValueError, match="'bins'"):
+        JsonFileStore(path)
+
+
+def test_empty_data_file_is_an_empty_store(tmp_path) -> None:
+    path = tmp_path / "store.json"
+    path.write_text("\n", encoding="utf-8")
+    assert JsonFileStore(path).bins() == []
+
+
+def test_data_file_skips_only_invalid_records(tmp_path) -> None:
+    path = tmp_path / "store.json"
+    good = {
+        "id": "good",
+        "method": "POST",
+        "path": "/hook",
+        "headers": {},
+        "body": "",
+        "created_at": 1,
+        "size": 0,
+    }
+    path.write_text(
+        json.dumps({"bins": {"demo": [good, {"id": 5}, "nope"]}}),
+        encoding="utf-8",
+    )
+    assert [row.id for row in JsonFileStore(path).list("demo")] == ["good"]
+
+
+def test_oversized_body_is_rejected_without_storing(monkeypatch) -> None:
+    monkeypatch.setattr("hookyard.app.MAX_BODY", 16)
+    client = TestClient(create_app())
+    assert client.post("/b/big", content=b"x" * 17).status_code == 413
+    assert client.get("/api/bins").json() == {"bins": []}
+    assert client.post("/b/big", content=b"x" * 16).status_code == 200
+
+
+def test_capture_does_not_rewrite_the_data_file_for_an_existing_bin(
+    tmp_path, monkeypatch
+) -> None:
+    path = tmp_path / "store.json"
+    store = JsonFileStore(path)
+    store.create_bin("demo")
+    saves: list[int] = []
+    original = store._save
+
+    def counting_save() -> None:
+        saves.append(1)
+        original()
+
+    monkeypatch.setattr(store, "_save", counting_save)
+    client = TestClient(create_app(store=store))
+    assert client.post("/b/demo", content=b"{}").status_code == 200
+    assert len(saves) == 1
 
 
 def test_cli_parser() -> None:
