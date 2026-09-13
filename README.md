@@ -245,6 +245,13 @@ hookyard **resolves DNS** and checks every address:
 
 `--allow-remote-replay` only unlocks public unicast IPs. Hop-by-hop headers (`Host`, `Content-Length`, `Connection`, …) are stripped.
 
+Replay is rate limited and audited:
+
+- The cap is **10 attempts per minute** by default. Change it with `--replay-rate-limit N` or `HOOKYARD_REPLAY_RATE_LIMIT`; zero, negative, and non-numeric values fail at startup.
+- A sliding 60-second window is shared by every replay caller on the inspector (UI, scripts, and MCP). Over the cap, `POST /api/bins/{id}/{req}/replay` returns `429` with a `Retry-After` header and `{ "error", "limit", "retry_after" }` in the body, and never contacts the target.
+- Every attempt that reaches execution is audited, including rate-limited ones (`status` `429`) and connection failures (`status` `0`). Each entry has only `time`, `bin`, `host`, and `status` — never bodies, headers, query strings, credentials, or full URLs.
+- Entries are emitted on the `hookyard.audit` logger and kept in a bounded in-memory ring buffer, readable at `GET /api/replay-audit?limit=N` (token-protected like the rest of `/api`).
+
 ## OpenAPI replay targets
 
 If your receiving service has an OpenAPI 3 **JSON** document, hookyard can match a captured `method` + `path` to an operation and suggest the replay URL:
@@ -323,7 +330,10 @@ and writes it to the data file named by `HOOKYARD_DATA_FILE` (the same file the
 inspector uses with `--data-file`). `prune_bins` applies `HOOKYARD_MAX_BINS` /
 `HOOKYARD_MAX_AGE_DAYS`; pass `dry_run: true` to preview. `replay_request` is
 only registered when you opt in with `HOOKYARD_MCP_ALLOW_REPLAY=1`; it still
-goes through the inspector's SSRF and redirect checks.
+goes through the inspector's SSRF and redirect checks and shares the same
+replay limiter and audit trail. A `429` is surfaced to the agent as an error
+(never retried); raise the inspector's `HOOKYARD_REPLAY_RATE_LIMIT` if you
+need more than 10 replays per minute.
 
 ```bash
 pip install -e ".[mcp]"
@@ -349,7 +359,7 @@ hookyard mcp
 | `export_bin` | Write one bin to a portable, versioned JSON archive. Requires `HOOKYARD_DATA_FILE`. |
 | `import_bin` | Import an archive; `rename: true` resolves an existing bin name. Requires `HOOKYARD_DATA_FILE`. |
 | `prune_bins` | Apply retention; `dry_run: true` previews. Requires `HOOKYARD_DATA_FILE`. |
-| `replay_request` | Replay to a target or preset. Only with `HOOKYARD_MCP_ALLOW_REPLAY=1`. |
+| `replay_request` | Replay to a target or preset. Only with `HOOKYARD_MCP_ALLOW_REPLAY=1`; shares the inspector's rate limiter and audit. |
 
 `import_bin` and `prune_bins` write directly to `HOOKYARD_DATA_FILE`. Avoid
 writing while another inspector is actively capturing to the same file, or the
@@ -419,6 +429,7 @@ hookyard --host 127.0.0.1 --port 4242 \
 --openapi PATH           OpenAPI 3 JSON spec for replay target suggestions (or HOOKYARD_OPENAPI)
 --openapi-base-url URL   override spec servers, e.g. http://127.0.0.1:3000 (or HOOKYARD_OPENAPI_BASE_URL)
 --replay-presets PATH    named replay targets + signing providers (or HOOKYARD_REPLAY_PRESETS)
+--replay-rate-limit N    max replay attempts per minute (or HOOKYARD_REPLAY_RATE_LIMIT; default 10)
 --max-bins N             keep the newest N bins (or HOOKYARD_MAX_BINS)
 --max-age-days N         drop bins idle for N days (or HOOKYARD_MAX_AGE_DAYS)
 --version
@@ -454,7 +465,8 @@ kodyaz openapi ./openapi.json --json > operations.json
 | GET | `/api/bins/{id}/{req}/openapi` | matched OpenAPI operation + suggested replay target |
 | GET | `/api/bins/{id}/diff?left={req}&right={req}` | read-only diff of two requests in the bin |
 | DELETE | `/api/bins/{id}` | clear |
-| POST | `/api/bins/{id}/{req}/replay` | `{ "target": "http://127.0.0.1:3000/x" }` or `{ "preset": "local-stripe" }` |
+| POST | `/api/bins/{id}/{req}/replay` | `{ "target": "http://127.0.0.1:3000/x" }` or `{ "preset": "local-stripe" }`; `429` + `Retry-After` over the rate limit |
+| GET | `/api/replay-audit?limit=N` | recent replay audit entries (`time`, `bin`, `host`, `status`) |
 | WS | `/ws` | `{ "type": "request", "record": {…} }` |
 
 `GET /api/bins/{id}` filters are applied newest-first before the limit:
