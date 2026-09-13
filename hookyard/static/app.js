@@ -225,6 +225,7 @@ async function show(id) {
     <p class="meta"></p>
     <div class="sigs">${sigs}</div>
     <div class="row">
+      <button id="copy-curl" class="ghost small" type="button">Copy as cURL</button>
       <button id="delete-request" class="ghost small" type="button">Delete request</button>
     </div>
     <h3>Compare</h3>
@@ -257,6 +258,29 @@ async function show(id) {
   detailEl.querySelector(".body").textContent = item.pretty || item.body || "";
   renderPresets();
   renderDiffOptions(id);
+  document.getElementById("copy-curl").onclick = async () => {
+    const button = document.getElementById("copy-curl");
+    const target = document.getElementById("target").value.trim();
+    const params = new URLSearchParams();
+    if (target) params.set("target", target);
+    const query = params.toString();
+    try {
+      const res = await fetch(
+        `/api/bins/${encodeURIComponent(binId())}/${encodeURIComponent(id)}/curl${query ? `?${query}` : ""}`,
+        { headers: authHeaders() },
+      );
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json();
+      await navigator.clipboard.writeText(data.curl);
+      button.textContent = "Copied";
+    } catch (error) {
+      button.textContent = "Copy failed";
+      button.title = error.message;
+    }
+    setTimeout(() => {
+      button.textContent = "Copy as cURL";
+    }, 1500);
+  };
   document.getElementById("delete-request").onclick = async () => {
     if (!window.confirm(`Delete request ${id}? This cannot be undone.`)) return;
     try {

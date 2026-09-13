@@ -48,6 +48,7 @@ Catch URLs (`/b/{bin}`) stay public so vendors can POST. The UI and `/api/*` can
 - [OpenAPI replay targets](#openapi-replay-targets)
 - [Signed replay presets](#signed-replay-presets)
 - [Request diffing](#request-diffing)
+- [Copy as cURL](#copy-as-curl)
 - [Discord Interactions](#discord-interactions)
 - [MCP server for AI agents](#mcp-server-for-ai-agents)
 - [CLI](#cli)
@@ -342,6 +343,27 @@ body diff. JSON bodies are pretty-printed before diffing. The detail pane has a
 "Compare with…" picker that uses the same endpoint. Diffs are read-only and
 never cross bins.
 
+## Copy as cURL
+
+The detail pane has a **Copy as cURL** button that turns the selected capture
+into a POSIX-shell command with the same method, end-to-end headers, and body:
+
+```bash
+curl --globoff --request POST 'http://127.0.0.1:3000/webhook' \
+  -H 'content-type: application/json' \
+  --data-raw '{"hello":"world"}'
+```
+
+- `GET /api/bins/{id}/{req}/curl?target=…&redact=true|false` returns
+  `{ "curl": "…" }`. `target` must be an http(s) URL (default
+  `http://127.0.0.1:3000/webhook`); `redact=true` replaces credential headers
+  (`Authorization`, `Cookie`, API keys) with `[redacted]`.
+- Hop-by-hop headers (`Host`, `Content-Length`, `Connection`, …) are left out
+  because curl recomputes them; `--globoff` keeps `{}` and `[]` literal.
+- Arguments are quoted for POSIX shells, so quotes, newlines, `$`, and
+  backticks in a body survive a copy/paste. The command is only text: it
+  contacts nothing until you run it.
+
 ## Discord Interactions
 
 If the JSON body has `"type": 1` (PING), hookyard answers `{ "type": 1 }` **only when**:
@@ -355,8 +377,8 @@ Without a key, PING returns `401`. That stops a public bind from being used as a
 
 `hookyard mcp` exposes a running inspector to MCP clients over stdio. Most
 tools are read-only: they list bins, search requests, read one request,
-compare two requests, suggest replay targets, list presets, and read the replay
-audit. It cannot clear an individual bin.
+compare two requests, suggest replay targets, build curl commands, list
+presets, and read the replay audit. It cannot clear an individual bin.
 `export_bin` writes a portable archive file; `import_bin` validates an archive
 and writes it to the data file named by `HOOKYARD_DATA_FILE` (the same file the
 inspector uses with `--data-file`). `prune_bins` applies `HOOKYARD_MAX_BINS` /
@@ -390,6 +412,7 @@ hookyard mcp
 | `suggest_replay` | Match the request to the loaded OpenAPI spec and suggest a target. |
 | `list_presets` | List replay presets (names, targets, providers; no secrets). |
 | `diff_requests` | Compare two captured requests in one bin (scalars, headers, unified body diff). |
+| `export_curl` | Build a curl command for one request; credential headers are redacted unless `include_sensitive_headers: true`. |
 | `list_replay_audit` | Recent replay attempts (`time`, `bin`, `host`, `status` only). |
 | `pin_bin` | Pin or unpin a bin so retention keeps it. |
 | `export_bin` | Write one bin to a portable, versioned JSON archive. Requires `HOOKYARD_DATA_FILE`. |
@@ -502,6 +525,7 @@ kodyaz openapi ./openapi.json --json > operations.json
 | GET | `/api/bins/{id}` | recent requests; optional `q`, `method`, `limit`, and `include_body` filters |
 | GET | `/api/bins/{id}/{req}` | one request + `pretty` JSON |
 | GET | `/api/bins/{id}/{req}/openapi` | matched OpenAPI operation + suggested replay target |
+| GET | `/api/bins/{id}/{req}/curl` | `target` (http(s), default local webhook) and `redact=true`; returns `{ "curl": "…" }` |
 | GET | `/api/bins/{id}/diff?left={req}&right={req}` | read-only diff of two requests in the bin |
 | DELETE | `/api/bins/{id}` | clear |
 | DELETE | `/api/bins/{id}/{req}` | delete one captured request (`404` if unknown); the bin and its pin stay |

@@ -1,0 +1,85 @@
+from __future__ import annotations
+
+import shlex
+
+import pytest
+
+from hookyard.curl import DEFAULT_TARGET, curl_command
+from hookyard.store import RequestRecord, new_record
+
+
+def _record(
+    body: str = "",
+    headers: dict[str, str] | None = None,
+    method: str = "POST",
+) -> RequestRecord:
+    return new_record(
+        "demo",
+        method,
+        "/hook",
+        "a=1",
+        headers or {},
+        body,
+        "127.0.0.1",
+        size=len(body.encode("utf-8", errors="replace")),
+    )
+
+
+def test_curl_command_quotes_every_argument() -> None:
+    body = "line one\nit's $HOME `id` \\ end"
+    headers = {"x-note": "it's a header", "content-type": "application/json"}
+    target = "http://127.0.0.1:3000/hook?left=1&right=it's"
+    command = curl_command(_record(body, headers), target)
+
+    parts = shlex.split(command)
+    assert parts[0] == "curl"
+    assert "--globoff" in parts
+    assert parts[parts.index("--request") + 1] == "POST"
+    assert target in parts
+    assert "x-note: it's a header" in parts
+    assert parts[parts.index("--data-raw") + 1] == body
+
+
+def test_curl_command_skips_hop_by_hop_headers() -> None:
+    headers = {
+        "Host": "example.test",
+        "Content-Length": "3",
+        "Connection": "keep-alive",
+        "Transfer-Encoding": "chunked",
+        "X-Keep": "yes",
+    }
+    parts = shlex.split(curl_command(_record("abc", headers)))
+    header_values = [parts[index + 1] for index, part in enumerate(parts) if part == "-H"]
+    assert header_values == ["X-Keep: yes"]
+
+
+def test_curl_command_redacts_sensitive_headers_on_request() -> None:
+    headers = {
+        "Authorization": "Bearer secret",
+        "Cookie": "session=secret",
+        "X-API-Key": "key",
+        "Content-Type": "text/plain",
+    }
+    plain = curl_command(_record("x", headers))
+    assert "Bearer secret" in plain
+    assert "session=secret" in plain
+
+    redacted = curl_command(_record("x", headers), redact_sensitive=True)
+    assert "Bearer secret" not in redacted
+    assert "session=secret" not in redacted
+    parts = shlex.split(redacted)
+    assert "Authorization: [redacted]" in parts
+    assert "Cookie: [redacted]" in parts
+    assert "X-API-Key: [redacted]" in parts
+    assert "Content-Type: text/plain" in parts
+
+
+def test_curl_command_omits_empty_body_and_keeps_the_method() -> None:
+    parts = shlex.split(curl_command(_record("", method="GET"), DEFAULT_TARGET))
+    assert "--data-raw" not in parts
+    assert parts[parts.index("--request") + 1] == "GET"
+
+
+def test_curl_command_requires_a_target() -> None:
+    with pytest.raises(ValueError, match="target"):
+        curl_command(_record(), "  ")
