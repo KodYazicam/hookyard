@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import hmac
 import json
 import re
@@ -25,6 +26,7 @@ from .diff import diff_requests
 from .openapi import Operation, match_operation, operations
 from .presets import ReplayPreset
 from .replay import pretty_json, replay
+from .share import render_share
 from .signatures import inspect_headers, sign_replay
 from .store import MemoryStore, new_record
 
@@ -37,6 +39,9 @@ MAX_CURL_TARGET = 4096
 DEFAULT_LIMIT = 100
 MAX_LIMIT = 500
 DEFAULT_AUDIT_LIMIT = 50
+# A live-feed client that cannot take one message in this long is dropped:
+# a stalled browser tab must never delay a webhook acknowledgement.
+WS_SEND_TIMEOUT = 2.0
 
 
 class Hub:
@@ -52,16 +57,20 @@ class Hub:
             self.clients.remove(ws)
 
     async def broadcast(self, payload: dict[str, Any]) -> None:
-        dead: list[WebSocket] = []
         # A send yields, so a client can connect or disconnect while we are
         # iterating; snapshot the list instead of walking the live one.
-        for ws in list(self.clients):
-            try:
-                await ws.send_json(payload)
-            except Exception:
-                dead.append(ws)
-        for ws in dead:
-            self.disconnect(ws)
+        clients = list(self.clients)
+        if not clients:
+            return
+        # Sends run together and each one is bounded: one stalled client can
+        # neither block the others nor hold up the capture that is broadcasting.
+        results = await asyncio.gather(
+            *(asyncio.wait_for(ws.send_json(payload), timeout=WS_SEND_TIMEOUT) for ws in clients),
+            return_exceptions=True,
+        )
+        for ws, result in zip(clients, results, strict=True):
+            if isinstance(result, BaseException):
+                self.disconnect(ws)
 
 
 # A cookie value is printable latin-1 without separators: RFC 6265's
@@ -302,6 +311,35 @@ def create_app(
             return SafeJSONResponse({"error": "not found"}, status_code=404)
         records = store.list(bin_id, limit=store.limit)
         return SafeJSONResponse(export_payload(bin_id, records))
+
+    @app.get("/api/bins/{bin_id}/share")
+    async def share_bin(bin_id: str, redact: bool = True, limit: str | None = None) -> Response:
+        if bin_id not in store.bins():
+            return SafeJSONResponse({"error": "not found"}, status_code=404)
+        if limit is None:
+            max_items = store.limit
+        else:
+            try:
+                max_items = int(limit)
+            except ValueError:
+                return SafeJSONResponse({"error": "limit must be an integer"}, status_code=400)
+            if max_items < 1:
+                return SafeJSONResponse({"error": "limit must be >= 1"}, status_code=400)
+            max_items = min(max_items, store.limit)
+        records = store.list(bin_id, limit=max_items)
+        filename = re.sub(r"[^A-Za-z0-9._-]", "_", bin_id)[:64] or "bin"
+        return HTMLResponse(
+            render_share(bin_id, records, redact=redact),
+            headers={
+                "Content-Disposition": f'attachment; filename="{filename}.html"',
+                "Content-Security-Policy": (
+                    "default-src 'none'; style-src 'unsafe-inline'; "
+                    "base-uri 'none'; form-action 'none'"
+                ),
+                "X-Content-Type-Options": "nosniff",
+                "Referrer-Policy": "no-referrer",
+            },
+        )
 
     @app.put("/api/bins/{bin_id}/pin")
     async def set_bin_pin(

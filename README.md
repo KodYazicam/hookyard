@@ -41,6 +41,7 @@ Catch URLs (`/b/{bin}`) stay public so vendors can POST. The UI and `/api/*` can
 - [Pin bins](#pin-bins)
 - [Prune stored bins](#prune-stored-bins)
 - [Portable bin archives](#portable-bin-archives)
+- [Static HTML share snapshots](#static-html-share-snapshots)
 - [Token auth](#token-auth)
 - [Expose it to the internet](#expose-it-to-the-internet)
 - [Signature verification](#signature-verification)
@@ -203,6 +204,21 @@ hookyard import demo.json --data-file ./other.json
 - Export writes through a temporary file and replaces the target atomically, so a failed export leaves no partial archive.
 - Archives contain captured headers and bodies, which may include live secrets. Handle them like the data file.
 - The running inspector exposes the same documents: `GET /api/bins/{id}/export` returns one archive and `POST /api/bins/import` (with `?rename=true` for a name conflict) inserts it. The UI's **Export** and **Import** buttons use them, so a bin can be moved without touching the data file, even from an in-memory store.
+
+## Static HTML share snapshots
+
+Turn a bin into one self-contained HTML file you can attach to a ticket or send to a teammate. It opens from disk: no server, no JavaScript, and no external assets.
+
+```bash
+hookyard share demo -o demo.html --data-file ./hookyard.json
+hookyard share demo -o demo.html --include-sensitive  # keep credential headers
+hookyard share demo -o demo.html --limit 20           # newest 20 requests only
+```
+
+- Credential headers (`Authorization`, `Cookie`, API keys) are redacted by default. Bodies and query strings are shown as captured and can still contain secrets, so treat the file like the data file.
+- Every captured value is HTML-escaped, JSON bodies are pretty-printed for reading, and the document is written atomically with owner-only permissions.
+- The running inspector serves the same document from `GET /api/bins/{id}/share` (`redact=false` keeps sensitive headers, `limit=N` shares only the newest N). The UI's **Share** button downloads it.
+- `share` needs `--data-file` or `HOOKYARD_DATA_FILE`, like `export`.
 
 ## Token auth
 
@@ -496,6 +512,8 @@ hookyard --host 127.0.0.1 --port 4242 \
 --version
 
 export <bin> -o PATH     write a portable archive of one bin (needs --data-file)
+share <bin> -o PATH      write a static HTML snapshot (needs --data-file;
+                         --include-sensitive keeps credential headers, --limit N)
 import PATH [--rename]   import an archive (needs --data-file)
 prune [--dry-run]        apply retention to a data file (needs --data-file)
 pin <bin> [--unpin]      protect a bin from retention (needs --data-file)
@@ -523,6 +541,7 @@ kodyaz openapi ./openapi.json --json > operations.json
 | POST | `/api/bins/import` | archive document; `?rename=true` resolves an existing name; `400` for an invalid archive or conflict |
 | GET | `/api/bins` | `{ "bins": [...], "pinned": [...] }` |
 | GET | `/api/bins/{id}/export` | versioned archive of one bin (`404` if unknown) |
+| GET | `/api/bins/{id}/share` | static HTML snapshot; `redact=false` keeps sensitive headers, `limit=N` shares the newest N (`404` if unknown) |
 | PUT | `/api/bins/{id}/pin` | `{ "pinned": true\|false }` (empty body pins; `404` for an unknown bin) |
 | GET | `/api/presets` | replay presets (name, target, sign; no secrets) |
 | GET | `/api/bins/{id}` | recent requests; optional `q`, `method`, `limit`, and `include_body` filters |
