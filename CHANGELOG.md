@@ -20,6 +20,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A stalled live-feed client can no longer hold up a webhook acknowledgement:
   WebSocket broadcasts run concurrently with a per-client timeout, and a
   client that times out or fails to send is dropped from the feed.
+- Importing a bin archive no longer applies retention as a side effect. An
+  import is not a capture: it keeps the imported bin and the existing ones,
+  and the next capture, explicit prune, or data-file open enforces the limits.
+- A data-file record without a stored `size` whose body contains an unpaired
+  surrogate is loaded (measured the same way as a new capture) instead of
+  being silently dropped.
+
+### Security
+
+- Data files and archives are written through a unique temporary file with
+  owner-only permissions (`0600`) and an atomic replace. A permissive umask or
+  a pre-created temp path can no longer expose captured payloads or redirect
+  the write.
 
 ## [1.3.0] - 2026-12-16
 
