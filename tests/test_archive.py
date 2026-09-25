@@ -419,6 +419,17 @@ def test_api_import_persists_to_the_data_file(tmp_path) -> None:
     assert JsonFileStore(path).bins() == ["demo"]
 
 
+def test_api_import_does_not_prune_under_retention() -> None:
+    store = MemoryStore(max_bins=1)
+    store.add(_record("existing"))
+    client = TestClient(create_app(store=store))
+
+    document = {"version": 1, "bin": "demo", "requests": []}
+    assert client.post("/api/bins/import", json=document).status_code == 200
+    # An import must not silently drop the imported bin or an existing one.
+    assert store.bins() == ["demo", "existing"]
+
+
 def test_api_archive_routes_are_token_protected() -> None:
     client = TestClient(create_app(token="s3cret"))
     assert client.get("/api/bins/demo/export").status_code == 401
