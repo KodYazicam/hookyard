@@ -17,6 +17,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- HTTPS replay no longer crashes with `AttributeError: '_PeerCheckedHTTPSHandler'
+  object has no attribute '_check_hostname'`. The handler forwarded a kwarg that
+  `HTTPSHandler` does not have on Python 3.10-3.12, so every `https://` target
+  (UI, API, and MCP) failed before connecting; it now forwards only the SSL
+  context.
 - A stalled live-feed client can no longer hold up a webhook acknowledgement:
   WebSocket broadcasts run concurrently with a per-client timeout, and a
   client that times out or fails to send is dropped from the feed.
