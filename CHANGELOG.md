@@ -5,7 +5,13 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [1.4.0] - 2026-12-16
+
+Bins can now be shared as self-contained snapshots, the live feed can no
+longer stall a webhook acknowledgement, imports no longer trigger retention,
+captured data is written privately and atomically, and HTTPS replay works
+again - alongside search and validation fixes that keep the inspector
+responsive and honest.
 
 ### Added
 
@@ -14,6 +20,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   escaped payloads, and credential headers redacted by default.
   `--include-sensitive` keeps the headers and `--limit N` shares only the
   newest N requests.
+  ([#107](https://github.com/KodYazicam/hookyard/pull/107), closes
+  [#106](https://github.com/KodYazicam/hookyard/issues/106))
 
 ### Fixed
 
@@ -22,21 +30,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `HTTPSHandler` does not have on Python 3.10-3.12, so every `https://` target
   (UI, API, and MCP) failed before connecting; it now forwards only the SSL
   context.
+  ([#113](https://github.com/KodYazicam/hookyard/pull/113))
 - A stalled live-feed client can no longer hold up a webhook acknowledgement:
   WebSocket broadcasts run concurrently with a per-client timeout, and a
   client that times out or fails to send is dropped from the feed.
+  ([#107](https://github.com/KodYazicam/hookyard/pull/107))
 - Importing a bin archive no longer applies retention as a side effect. An
   import is not a capture: it keeps the imported bin and the existing ones,
   and the next capture, explicit prune, or data-file open enforces the limits.
+  ([#109](https://github.com/KodYazicam/hookyard/pull/109), closes
+  [#108](https://github.com/KodYazicam/hookyard/issues/108))
 - A data-file record without a stored `size` whose body contains an unpaired
   surrogate is loaded (measured the same way as a new capture) instead of
   being silently dropped.
+  ([#109](https://github.com/KodYazicam/hookyard/pull/109))
 - Slack/Discord handshake detection accepts the JSON media type in any case
   (`Application/JSON; charset=utf-8`), not just a lowercase prefix.
+  ([#111](https://github.com/KodYazicam/hookyard/pull/111), closes
+  [#110](https://github.com/KodYazicam/hookyard/issues/110))
 - `--hmac-header` is validated as an HTTP header name at startup instead of
   silently never matching.
+  ([#111](https://github.com/KodYazicam/hookyard/pull/111), closes
+  [#110](https://github.com/KodYazicam/hookyard/issues/110))
 - Searching or reading a bin snapshots its records under the store lock and
   scans outside it, so a large payload search cannot block captures.
+  ([#111](https://github.com/KodYazicam/hookyard/pull/111), closes
+  [#110](https://github.com/KodYazicam/hookyard/issues/110))
 
 ### Security
 
@@ -44,6 +63,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   owner-only permissions (`0600`) and an atomic replace. A permissive umask or
   a pre-created temp path can no longer expose captured payloads or redirect
   the write.
+  ([#109](https://github.com/KodYazicam/hookyard/pull/109), closes
+  [#108](https://github.com/KodYazicam/hookyard/issues/108))
+
+### Pull requests
+
+- [#107 - feat: share bins as static snapshots and bound live-feed sends](https://github.com/KodYazicam/hookyard/pull/107)
+- [#109 - fix: keep data files private and imports intact](https://github.com/KodYazicam/hookyard/pull/109)
+- [#111 - fix: keep searches off the store lock and validate header names](https://github.com/KodYazicam/hookyard/pull/111)
+- [#113 - fix: forward only the SSL context when replaying HTTPS](https://github.com/KodYazicam/hookyard/pull/113)
+
+**Full changelog:** [v1.3.0...v1.4.0](https://github.com/KodYazicam/hookyard/compare/v1.3.0...v1.4.0)
 
 ## [1.3.0] - 2026-12-16
 
