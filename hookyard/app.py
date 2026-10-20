@@ -551,7 +551,7 @@ def create_app(
             chunks.append(chunk)
         body = b"".join(chunks)
         if bin_id not in store.bins():
-            store.create_bin(bin_id)
+            await run_in_threadpool(store.create_bin, bin_id)
         headers = dict(request.headers.items())
         signatures = inspect_headers(body, headers, secrets, hmac_header)
         record = new_record(
@@ -566,7 +566,9 @@ def create_app(
             # The received byte count, not the length of the replacement text.
             size=len(body),
         )
-        store.add(record)
+        # A persisting store fsyncs the whole data file on add; keep that off
+        # the event loop so captures and the live feed stay responsive.
+        record = await run_in_threadpool(store.add, record)
         await hub.broadcast({"type": "request", "record": record.to_dict()})
         media_type = request.headers.get("content-type", "").split(";", 1)[0].strip().lower()
         if media_type == "application/json":
