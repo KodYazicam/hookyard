@@ -5,6 +5,7 @@ import base64
 import gzip
 import hashlib
 import hmac
+import http.client
 import importlib
 import ipaddress
 import json
@@ -323,6 +324,44 @@ def test_connected_peer_check_blocks_rebinding_to_metadata() -> None:
         _check_connected_peer(FakeSocket("8.8.8.8"), False)  # type: ignore[arg-type]
     with pytest.raises(OSError, match="verify"):
         _check_connected_peer(FakeSocket("not-an-ip"), False)  # type: ignore[arg-type]
+
+
+def test_https_replay_connects_through_the_peer_check(monkeypatch: pytest.MonkeyPatch) -> None:
+    class Echo(BaseHTTPRequestHandler):
+        def do_POST(self) -> None:
+            length = int(self.headers.get("content-length", "0"))
+            body = self.rfile.read(length)
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(b"https-echo:" + body)
+
+        def log_message(self, *args: object) -> None:
+            return
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Echo)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+
+    wrapped: list[str | None] = []
+
+    class PlainContext:
+        # Stand in for TLS so the test needs no certificate: the peer check
+        # runs before this is called, and the plain Echo server speaks HTTP.
+        def wrap_socket(self, sock, server_hostname=None):  # type: ignore[no-untyped-def]
+            wrapped.append(server_hostname)
+            return sock
+
+    monkeypatch.setattr(
+        http.client, "_create_https_context", lambda *args, **kwargs: PlainContext()
+    )
+    try:
+        record = new_record("demo", "POST", "/hook", "", {}, "ping", "127.0.0.1")
+        result = replay(record, f"https://127.0.0.1:{server.server_port}/hook")
+        assert result["ok"] is True
+        assert result["body"] == "https-echo:ping"
+        assert wrapped == ["127.0.0.1"]
+    finally:
+        server.shutdown()
+        server.server_close()
 
 
 def test_https_replay_fails_cleanly_instead_of_raising() -> None:
