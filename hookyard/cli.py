@@ -324,6 +324,21 @@ def _tail_command(argv: list[str]) -> int:
         return 1
     except KeyboardInterrupt:
         return 0
+    except BrokenPipeError:
+        # The reader went away (hookyard tail | head): a normal way to stop a
+        # stream. Point stdout at devnull so the interpreter's final flush
+        # cannot print an "Exception ignored" message as well.
+        try:
+            devnull = os.open(os.devnull, os.O_WRONLY)
+        except OSError:
+            return 0
+        try:
+            os.dup2(devnull, sys.stdout.fileno())
+        except (OSError, ValueError):
+            pass
+        finally:
+            os.close(devnull)
+        return 0
 
 
 def _prune_parser() -> argparse.ArgumentParser:
