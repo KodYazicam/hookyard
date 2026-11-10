@@ -15,6 +15,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `hookyard tail` exits quietly (`0`) when its reader closes the pipe
+  (`hookyard tail … | head`), like Ctrl+C, instead of printing a
+  `BrokenPipeError` traceback and an "Exception ignored" shutdown message.
 - A persisting store no longer holds the store lock across the whole-file
   write (and fsync): reads and captures only wait for the short in-memory
   snapshot, while a separate write lock keeps the last-written snapshot the
