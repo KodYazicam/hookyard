@@ -5,11 +5,11 @@ import base64
 import gzip
 import hashlib
 import hmac
-import http.client
 import importlib
 import ipaddress
 import json
 import socket
+import ssl
 import threading
 import time
 import zlib
@@ -346,12 +346,24 @@ def test_https_replay_connects_through_the_peer_check(monkeypatch: pytest.Monkey
     class PlainContext:
         # Stand in for TLS so the test needs no certificate: the peer check
         # runs before this is called, and the plain Echo server speaks HTTP.
+        # The attributes below are what HTTPSConnection reads from a context
+        # on Python 3.10, which builds it inline instead of calling the
+        # _create_https_context helper that only exists since 3.12.
+        check_hostname = False
+        verify_mode = ssl.CERT_NONE
+        post_handshake_auth = None
+
+        def set_alpn_protocols(self, protocols: object) -> None:
+            return
+
         def wrap_socket(self, sock, server_hostname=None):  # type: ignore[no-untyped-def]
             wrapped.append(server_hostname)
             return sock
 
+    # Patch the ssl factory rather than http.client._create_https_context:
+    # the helper is 3.12+, and 3.10 is still a supported version.
     monkeypatch.setattr(
-        http.client, "_create_https_context", lambda *args, **kwargs: PlainContext()
+        ssl, "_create_default_https_context", lambda *args, **kwargs: PlainContext()
     )
     try:
         record = new_record("demo", "POST", "/hook", "", {}, "ping", "127.0.0.1")
