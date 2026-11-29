@@ -115,6 +115,49 @@ def test_non_ascii_signature_headers_are_invalid_not_fatal() -> None:
         assert inspect_headers(body, headers, {provider: "secret"}) == {provider: False}
 
 
+def test_out_of_float_range_timestamps_are_invalid_not_fatal() -> None:
+    """A timestamp beyond the float range must fail, not raise OverflowError.
+
+    int() parses any number of digits, but the freshness check used to do
+    abs(time.time() - ts), which converts the timestamp to a float.
+    """
+    body = b"{}"
+    timestamp = "9" * 400
+    assert verify_stripe(body, f"t={timestamp},v1=abc", "whsec") is False
+    assert verify_slack(body, timestamp, "v0=abc", "slack") is False
+    # A negative timestamp is just as far outside the float range.
+    assert verify_stripe(body, f"t=-{timestamp},v1=abc", "whsec") is False
+    assert verify_slack(body, f"-{timestamp}", "v0=abc", "slack") is False
+    assert inspect_headers(
+        body,
+        {
+            "stripe-signature": f"t={timestamp},v1=abc",
+            "x-slack-request-timestamp": timestamp,
+            "x-slack-signature": "v0=abc",
+        },
+        {"stripe": "whsec", "slack": "slack"},
+    ) == {"stripe": False, "slack": False}
+
+
+def test_catch_survives_an_oversized_signature_timestamp() -> None:
+    store = MemoryStore()
+    app = create_app(store=store, secrets={"stripe": "whsec", "slack": "slack"})
+    client = TestClient(app)
+    timestamp = "9" * 400
+    for headers in (
+        {"stripe-signature": f"t={timestamp},v1=abc"},
+        {"x-slack-request-timestamp": timestamp, "x-slack-signature": "v0=abc"},
+    ):
+        response = client.post("/b/demo", content=b'{"x":1}', headers=headers)
+        assert response.status_code == 200
+    listed = client.get("/api/bins/demo").json()["requests"]
+    # Both captures were stored (newest first) and both headers were invalid.
+    assert [record["signatures"] for record in listed] == [
+        {"stripe": False, "slack": False},
+        {"stripe": False, "slack": False},
+    ]
+
+
 def test_app_verifies_generic_hmac_with_custom_header() -> None:
     secret = "shop-shared-secret"
     body = b'{"id":1}'

@@ -5,6 +5,16 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- A Stripe or Slack signature header with a timestamp outside the float range
+  (for example 400 digits) no longer crashes the catch endpoint and drops the
+  webhook. The freshness check compares integers, so the capture is stored
+  with `signatures: { "<provider>": false }` instead of failing with a `500`
+  (`OverflowError: int too large to convert to float`).
+
 ## [1.5.0] - 2026-12-16
 
 A new terminal follower and five fixes: `hookyard tail` streams new requests
