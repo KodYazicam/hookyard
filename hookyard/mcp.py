@@ -8,6 +8,7 @@ prune_bins, or pin_bin call mutates stored state.
 
 from __future__ import annotations
 
+import http.client
 import json
 import os
 import sys
@@ -15,7 +16,7 @@ from pathlib import Path
 from typing import Any
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote, urlsplit
-from urllib.request import ProxyHandler, Request, build_opener
+from urllib.request import Request
 
 from .archive import (
     ARCHIVE_VERSION,
@@ -24,6 +25,7 @@ from .archive import (
     load_archive,
     write_archive,
 )
+from .client import loopback_opener
 from .persist import JsonFileStore
 from .retention import prune_data_file, resolve_retention
 
@@ -45,15 +47,22 @@ REPLAY_TIMEOUT = 30
 TRUTHY = {"1", "true", "yes", "on"}
 
 # The inspector is loopback-only: an environment proxy must never receive the
-# bearer token or captured payloads meant for 127.0.0.1.
-_OPENER = build_opener(ProxyHandler({}))
+# bearer token or captured payloads meant for 127.0.0.1, and a redirect must
+# not carry the token to another origin.
+_OPENER = loopback_opener()
 
 
 def _base_url() -> str:
     raw = os.environ.get("HOOKYARD_URL", DEFAULT_URL).strip()
     if not raw:
         raise ValueError("HOOKYARD_URL is empty")
-    parts = urlsplit(raw)
+    try:
+        parts = urlsplit(raw)
+        # Accessing .port validates a numeric, in-range port up front instead
+        # of leaving it to fail later inside urllib.
+        _ = parts.port
+    except ValueError as error:
+        raise ValueError(f"HOOKYARD_URL is not a valid URL: {error}") from error
     if parts.scheme not in {"http", "https"}:
         raise ValueError("HOOKYARD_URL must use http:// or https://")
     if parts.username or parts.password:
@@ -130,6 +139,10 @@ def _request(
             f"cannot reach hookyard at {_base_url()} ({error.reason}). "
             "Start it with `hookyard --port 4242`."
         ) from error
+    except (OSError, http.client.HTTPException, ValueError) as error:
+        # A read timeout, a reset connection, or a malformed URL is not
+        # wrapped in URLError by urllib; report it like any other failure.
+        raise RuntimeError(f"cannot reach hookyard at {_base_url()} ({error})") from error
     try:
         return json.loads(body)
     except json.JSONDecodeError as error:
@@ -676,7 +689,11 @@ def main(argv: list[str] | None = None) -> int:
     except (ValueError, RuntimeError) as error:
         print(f"hookyard mcp: {error}", file=sys.stderr)
         return 1
-    server.run(transport="stdio")
+    try:
+        server.run(transport="stdio")
+    except KeyboardInterrupt:
+        # Ctrl+C is the normal way to stop a stdio server.
+        return 0
     return 0
 
 

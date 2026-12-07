@@ -14,6 +14,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   webhook. The freshness check compares integers, so the capture is stored
   with `signatures: { "<provider>": false }` instead of failing with a `500`
   (`OverflowError: int too large to convert to float`).
+- `hookyard mcp` and `hookyard tail` no longer forward the bearer token when a
+  response redirects to another origin. Both share an opener that follows a
+  redirect only within the configured origin, because urllib copies the
+  `Authorization` header into the redirected request.
+- `hookyard mcp` rejects a `HOOKYARD_URL` with a non-numeric or out-of-range
+  port at startup (like `hookyard tail`), and reports low-level client errors
+  (a read timeout, a reset connection) as a readable `RuntimeError` instead of
+  letting `OSError`/`HTTPException` escape from a tool call.
+- `hookyard mcp` exits quietly on Ctrl+C instead of printing a
+  `KeyboardInterrupt` traceback.
 
 ## [1.5.0] - 2026-12-16
 
