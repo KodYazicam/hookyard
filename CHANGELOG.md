@@ -24,6 +24,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   letting `OSError`/`HTTPException` escape from a tool call.
 - `hookyard mcp` exits quietly on Ctrl+C instead of printing a
   `KeyboardInterrupt` traceback.
+- `hookyard --version`, `kodyaz --version`, and the MCP server report 1.5.0
+  again: `hookyard.__version__` had stayed at 1.4.0 when the release bumped
+  only `pyproject.toml`. A test now keeps the two in sync, so the release
+  workflow's pytest step fails before publishing a drifted version.
 
 ## [1.5.0] - 2026-12-16
 
