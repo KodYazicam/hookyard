@@ -4,6 +4,7 @@ import argparse
 import os
 import sys
 
+from .audit import resolve_replay_rate_limit
 from .retention import describe_retention, prune_data_file, resolve_retention
 
 
@@ -61,6 +62,12 @@ def build_parser() -> argparse.ArgumentParser:
         "--replay-presets",
         default=os.environ.get("HOOKYARD_REPLAY_PRESETS", ""),
         help="JSON file with named replay targets and optional signing providers.",
+    )
+    parser.add_argument(
+        "--replay-rate-limit",
+        type=int,
+        default=None,
+        help="Max replay attempts per minute (or HOOKYARD_REPLAY_RATE_LIMIT; default: 10).",
     )
     parser.add_argument(
         "--max-bins",
@@ -256,6 +263,7 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         max_bins, max_age_days = _retention_settings(args)
+        replay_rate_limit = resolve_replay_rate_limit(args.replay_rate_limit)
     except ValueError as error:
         print(f"error: {error}", file=sys.stderr)
         return 2
@@ -313,6 +321,7 @@ def main(argv: list[str] | None = None) -> int:
         openapi_spec=openapi_spec,
         openapi_base_url=args.openapi_base_url or None,
         replay_presets=replay_presets,
+        replay_rate_limit=replay_rate_limit,
     )
     try:
         import uvicorn

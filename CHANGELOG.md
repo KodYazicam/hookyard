@@ -35,6 +35,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `hookyard prune [--dry-run]` and MCP `prune_bins` for applying retention to
   an existing data file on demand, with atomic writes and removed-bin counts.
 - GitHub, Stripe, Slack, Discord, and generic HMAC-SHA256 verification.
+- Replay rate limiting (10 attempts per minute by default) with
+  `--replay-rate-limit` / `HOOKYARD_REPLAY_RATE_LIMIT`, a shared sliding
+  window, and `429` + `Retry-After` responses that never contact the target.
+- Metadata-only replay audit trail on the `hookyard.audit` logger with a
+  bounded in-memory ring buffer, exposed at `GET /api/replay-audit`; entries
+  keep only time, bin id, target host, and result status.
 - SSRF-safe replay with loopback/RFC1918 allow-list and metadata blocking.
 - JSON file persistence, token auth for the UI and API, and Docker support.
 - Read-only `hookyard mcp` server for MCP clients.
