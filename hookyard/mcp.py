@@ -85,6 +85,12 @@ def _request(method: str, path: str, payload: dict[str, Any] | None = None) -> A
             body = response.read().decode("utf-8", "replace")
     except HTTPError as error:
         detail = error.read().decode("utf-8", "replace")[:500]
+        if error.code == 429:
+            retry_after = error.headers.get("Retry-After") if error.headers else None
+            hint = f"; retry after {retry_after}s" if retry_after else ""
+            raise RuntimeError(
+                f"hookyard API returned HTTP 429 (replay rate limited{hint}): {detail}"
+            ) from error
         raise RuntimeError(f"hookyard API returned HTTP {error.code}: {detail}") from error
     except URLError as error:
         raise RuntimeError(
@@ -315,8 +321,10 @@ def replay_request(
     """Replay a captured request to a target or a named preset.
 
     Disabled unless HOOKYARD_MCP_ALLOW_REPLAY is truthy. Send exactly one of
-    target or preset. The inspector still enforces its SSRF and redirect
-    checks. Response bodies are truncated and sensitive headers redacted.
+    target or preset. The inspector still enforces its SSRF, redirect, and
+    replay rate-limit checks and audits the attempt. A 429 is surfaced as an
+    error, never retried. Response bodies are truncated and sensitive headers
+    redacted.
     """
     if not _replay_enabled():
         raise RuntimeError(
@@ -401,8 +409,11 @@ Tools:
   replay_request  Replay a request (only with HOOKYARD_MCP_ALLOW_REPLAY).
 
 The server is stdio-only and refuses non-loopback URLs. Replay is opt-in and
-still goes through the inspector's SSRF and redirect checks. import_bin and
-prune_bins write only to HOOKYARD_DATA_FILE and only when explicitly called.
+still goes through the inspector's SSRF and redirect checks. Replay is also
+rate limited by the inspector (default 10/min; set HOOKYARD_REPLAY_RATE_LIMIT
+there) and audited at GET /api/replay-audit. A 429 is reported to the agent,
+never retried. import_bin and prune_bins write only to HOOKYARD_DATA_FILE and
+only when explicitly called.
 Install the optional dependency with: pip install "hookyard[mcp]"
 """.strip()
 
@@ -514,8 +525,9 @@ def build_server():  # type: ignore[no-untyped-def]
             """Replay a captured request to a target or a named preset.
 
             Send exactly one of target or preset. The inspector still applies
-            its SSRF checks. Response bodies are truncated and sensitive
-            headers redacted.
+            its SSRF checks and replay rate limit (HTTP 429 is surfaced, not
+            retried) and audits every attempt. Response bodies are truncated
+            and sensitive headers redacted.
             """
             return replay_request(
                 bin_id, request_id, target, preset, max_body_chars
