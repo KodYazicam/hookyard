@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import asyncio
+import io
 import json
+from urllib.error import HTTPError
 
 import pytest
 
@@ -209,6 +211,34 @@ def test_replay_request_sends_target(monkeypatch: pytest.MonkeyPatch) -> None:
         ("/api/bins/demo/abc/replay", {"target": "http://127.0.0.1:3000/hook"})
     ]
     assert result["ok"] is True
+
+
+def test_replay_request_surfaces_429_without_retrying(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("HOOKYARD_MCP_ALLOW_REPLAY", "1")
+    calls: list[str] = []
+
+    def fake_urlopen(request, timeout=10):  # type: ignore[no-untyped-def]
+        calls.append(request.full_url)
+        raise HTTPError(
+            request.full_url,
+            429,
+            "Too Many Requests",
+            {"Retry-After": "42"},
+            io.BytesIO(
+                b'{"error":"replay rate limit exceeded","limit":10,"retry_after":42}'
+            ),
+        )
+
+    monkeypatch.setattr(mcp, "urlopen", fake_urlopen)
+    with pytest.raises(RuntimeError, match="429") as info:
+        mcp.replay_request("demo", "abc", target="http://127.0.0.1:9/hook")
+
+    message = str(info.value)
+    assert "rate limit" in message
+    assert "42" in message
+    assert len(calls) == 1
 
 
 def test_list_presets_passthrough(monkeypatch: pytest.MonkeyPatch) -> None:
