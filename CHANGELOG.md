@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Replay no longer forwards captured credential headers (`Authorization`,
+  `Cookie`, `X-Api-Key`, `X-Auth-Token`) to a redirect target on another
+  origin. urllib copies every header into the redirected request, so a target
+  on one localhost port could hand a webhook's credentials to a service on
+  another. Same-origin redirects keep the headers, and every redirect still
+  goes through the SSRF and metadata checks.
+  ([#131](https://github.com/KodYazicam/hookyard/issues/131))
 - A Stripe or Slack signature header with a timestamp outside the float range
   (for example 400 digits) no longer crashes the catch endpoint and drops the
   webhook. The freshness check compares integers, so the capture is stored

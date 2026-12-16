@@ -31,6 +31,18 @@ HOP_BY_HOP = {
     "content-length",
 }
 
+# Headers that authenticate the caller instead of describing the payload.
+# urllib copies every header into a redirected request, so a redirect to a
+# different origin would otherwise receive the captured webhook's credentials.
+CREDENTIAL_HEADERS = {
+    "authorization",
+    "proxy-authorization",
+    "cookie",
+    "cookie2",
+    "x-api-key",
+    "x-auth-token",
+}
+
 BLOCKED_HOSTS = {
     "169.254.169.254",
     "metadata.google.internal",
@@ -139,6 +151,34 @@ def host_allowed(hostname: str, allow_remote: bool) -> tuple[bool, str]:
     return True, ""
 
 
+def _origin(url: str) -> tuple[str, str, int] | None:
+    """Return the ``(scheme, host, port)`` origin of an http(s) URL."""
+    try:
+        parts = urlparse(url)
+        port = parts.port
+    except ValueError:
+        return None
+    scheme = parts.scheme.lower()
+    host = (parts.hostname or "").lower()
+    if scheme not in {"http", "https"} or not host:
+        return None
+    if port is None:
+        port = 80 if scheme == "http" else 443
+    return scheme, host, port
+
+
+def _same_origin(left: str, right: str) -> bool:
+    left_origin = _origin(left)
+    return left_origin is not None and left_origin == _origin(right)
+
+
+def _drop_credentials(request: urllib.request.Request) -> None:
+    """Remove credential headers from a request that changed origin."""
+    for headers in (request.headers, request.unredirected_hdrs):
+        for name in [key for key in headers if key.lower() in CREDENTIAL_HEADERS]:
+            del headers[name]
+
+
 class _SafeRedirectHandler(urllib.request.HTTPRedirectHandler):
     """Re-run the SSRF host checks for every redirect target."""
 
@@ -153,7 +193,11 @@ class _SafeRedirectHandler(urllib.request.HTTPRedirectHandler):
         allowed, reason = host_allowed(parsed.hostname or "", self.allow_remote)
         if not allowed:
             raise urllib.error.URLError(f"redirect blocked: {reason}")
-        return super().redirect_request(req, fp, code, msg, headers, newurl)
+        redirected = super().redirect_request(req, fp, code, msg, headers, newurl)
+        if redirected is not None and not _same_origin(req.full_url, newurl):
+            # The redirect left the origin the credentials were meant for.
+            _drop_credentials(redirected)
+        return redirected
 
 
 def _check_connected_peer(sock: socket.socket | None, allow_remote: bool) -> None:
