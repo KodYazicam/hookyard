@@ -596,6 +596,15 @@ def test_store_filters_before_limit() -> None:
     assert store.list(bin_id, q="NEEDLE")[0].path == "/special"
 
 
+def test_store_list_returns_nothing_for_non_positive_limits() -> None:
+    store = MemoryStore()
+    store.add(new_record("demo", "POST", "/hook", "", {}, "needle", "127.0.0.1"))
+    for limit in (0, -1):
+        assert store.list("demo", limit=limit) == []
+        assert store.list("demo", limit=limit, q="needle") == []
+        assert store.list("demo", limit=limit, method="post") == []
+
+
 def test_api_search_and_method_filters() -> None:
     client = TestClient(create_app())
     client.post(
@@ -719,6 +728,26 @@ def test_token_protects_ui_not_catch() -> None:
     assert client.get("/api/bins", headers={"Authorization": "Bearer s3cret"}).status_code == 200
     caught = client.post("/b/demo", content=b"{}")
     assert caught.status_code == 200
+
+
+@pytest.mark.parametrize(
+    "header",
+    ["Bearer tok", "bearer tok", "BEARER tok", "Bearer  tok", "bearer\ttok"],
+)
+def test_bearer_scheme_is_case_insensitive(header: str) -> None:
+    # RFC 9110: the auth-scheme is case-insensitive and 1*SP separates it
+    # from the credentials.
+    client = TestClient(create_app(token="tok"))
+    assert client.get("/api/bins", headers={"authorization": header}).status_code == 200
+
+
+@pytest.mark.parametrize(
+    "header",
+    ["Bearer wrong", "Bearerx tok", "Basic tok", "Bearer", "tok"],
+)
+def test_bad_authorization_headers_are_rejected(header: str) -> None:
+    client = TestClient(create_app(token="tok"))
+    assert client.get("/api/bins", headers={"authorization": header}).status_code == 401
 
 
 def test_token_compare_accepts_non_ascii_tokens() -> None:

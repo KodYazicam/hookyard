@@ -5,6 +5,21 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- `GET /api/bins/{id}/export` returns `400` with the reason instead of `500`
+  when a bin id cannot be represented in an archive (a bin created through the
+  library or loaded from a hand-edited data file). URL-safe bins still export.
+- `MemoryStore.list` returns nothing for a zero or negative `limit`, with or
+  without filters; it previously returned one matching record (or every record
+  but the last, from the slice) depending on the arguments.
+- The `Authorization` scheme is matched case-insensitively (`bearer`,
+  `BEARER`, and extra spaces all authenticate), as RFC 9110 requires. The
+  credential itself is still compared in constant time, and a wrong scheme or
+  token is still `401`.
+
 ## [1.4.0] - 2026-12-16
 
 Bins can now be shared as self-contained snapshots, the live feed can no

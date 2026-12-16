@@ -113,11 +113,23 @@ class SafeJSONResponse(JSONResponse):
         ).encode("utf-8", errors="replace")
 
 
+def _bearer_credentials(header: str) -> str | None:
+    """Return the credentials of a ``Bearer`` Authorization header.
+
+    RFC 9110 makes the auth-scheme case-insensitive and allows one or more
+    spaces before the credentials, so ``bearer  <token>`` is valid too.
+    """
+    parts = header.split(None, 1)
+    if len(parts) != 2 or parts[0].lower() != "bearer":
+        return None
+    return parts[1].strip()
+
+
 def _token_ok(request: Request, token: str | None) -> bool:
     if not token:
         return True
-    header = request.headers.get("authorization", "")
-    if _token_eq(header, f"Bearer {token}"):
+    credentials = _bearer_credentials(request.headers.get("authorization", ""))
+    if credentials is not None and _token_eq(credentials, token):
         return True
     if _token_eq(request.query_params.get("token") or "", token):
         return True
@@ -310,7 +322,14 @@ def create_app(
         if bin_id not in store.bins():
             return SafeJSONResponse({"error": "not found"}, status_code=404)
         records = store.list(bin_id, limit=store.limit)
-        return SafeJSONResponse(export_payload(bin_id, records))
+        try:
+            payload = export_payload(bin_id, records)
+        except ArchiveError as error:
+            # A bin loaded from a hand-edited data file (or created through the
+            # library) may not have a URL-safe id, so its archive could never be
+            # imported again. Report that instead of failing with a 500.
+            return SafeJSONResponse({"error": str(error)}, status_code=400)
+        return SafeJSONResponse(payload)
 
     @app.get("/api/bins/{bin_id}/share")
     async def share_bin(bin_id: str, redact: bool = True, limit: str | None = None) -> Response:
@@ -491,11 +510,11 @@ def create_app(
     @app.websocket("/ws")
     async def ws_feed(ws: WebSocket) -> None:
         if token:
-            header = ws.headers.get("authorization", "")
+            credentials = _bearer_credentials(ws.headers.get("authorization", ""))
             query_token = ws.query_params.get("token") or ""
             cookie = ws.cookies.get("hookyard_token") or ""
             if not (
-                _token_eq(header, f"Bearer {token}")
+                (credentials is not None and _token_eq(credentials, token))
                 or _token_eq(query_token, token)
                 or _token_eq(cookie, token)
             ):

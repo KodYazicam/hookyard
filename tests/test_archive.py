@@ -381,6 +381,21 @@ def test_api_export_unknown_bin_is_404() -> None:
     assert client.get("/api/bins/missing/export").status_code == 404
 
 
+def test_api_export_rejects_a_bin_id_archives_cannot_carry() -> None:
+    # Only reachable through the library or a hand-edited data file: the HTTP
+    # capture and create-bin routes enforce [A-Za-z0-9._-]{1,64}.
+    store = MemoryStore()
+    store.create_bin("weird name")
+    client = TestClient(create_app(store=store))
+
+    response = client.get("/api/bins/weird%20name/export")
+    assert response.status_code == 400
+    assert "invalid 'bin'" in response.json()["error"]
+
+    store.create_bin("demo")
+    assert client.get("/api/bins/demo/export").json()["bin"] == "demo"
+
+
 def test_api_import_validates_and_renames() -> None:
     client = TestClient(create_app())
     document = {"format": archive.ARCHIVE_FORMAT, "version": 1, "bin": "demo", "requests": []}
