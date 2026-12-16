@@ -805,6 +805,17 @@ def test_slack_url_verification_echoes_the_challenge() -> None:
 
 
 @pytest.mark.parametrize(
+    "content_type",
+    ["Application/JSON", "APPLICATION/JSON;charset=UTF-8", "application/json; charset=utf-8"],
+)
+def test_slack_handshake_accepts_the_media_type_in_any_case(content_type: str) -> None:
+    client = TestClient(create_app())
+    body = b'{"type":"url_verification","challenge":"abc123"}'
+    res = client.post("/b/slack", content=body, headers={"content-type": content_type})
+    assert res.json() == {"challenge": "abc123"}
+
+
+@pytest.mark.parametrize(
     "payload",
     [
         b'{"type":"url_verification"}',
@@ -1032,6 +1043,44 @@ def test_cli_rejects_out_of_range_ports(port, monkeypatch, capsys) -> None:
     monkeypatch.setattr("uvicorn.run", must_not_start)
     assert cli_main(["--port", port]) == 2
     assert "--port" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("value", ["", "bad header", "x-signature\n", "x:y"])
+def test_cli_rejects_an_invalid_hmac_header(value, monkeypatch, capsys) -> None:
+    def must_not_start(*args, **kwargs):
+        raise AssertionError("uvicorn must not start for an invalid header")
+
+    monkeypatch.setattr("uvicorn.run", must_not_start)
+    assert cli_main(["--hmac-header", value]) == 2
+    assert "--hmac-header" in capsys.readouterr().err
+
+
+def test_search_does_not_hold_the_store_lock(monkeypatch) -> None:
+    import hookyard.store as store_module
+
+    store = MemoryStore()
+    store.add(new_record("demo", "POST", "/", "", {}, "needle", ""))
+    entered = threading.Event()
+    release = threading.Event()
+    original = store_module._matches
+
+    def slow_match(record, needle):
+        entered.set()
+        assert release.wait(2)
+        return original(record, needle)
+
+    monkeypatch.setattr(store_module, "_matches", slow_match)
+    rows: list = []
+    worker = threading.Thread(target=lambda: rows.extend(store.list("demo", q="needle")))
+    worker.start()
+    assert entered.wait(2)
+    # The scan is running; a capture must still be able to take the lock.
+    assert store._lock.acquire(timeout=0.5)
+    store._lock.release()
+    release.set()
+    worker.join(2)
+    assert not worker.is_alive()
+    assert rows
 
 
 def test_cli_forwards_a_valid_port(monkeypatch) -> None:

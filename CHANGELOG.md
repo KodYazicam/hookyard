@@ -26,6 +26,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A data-file record without a stored `size` whose body contains an unpaired
   surrogate is loaded (measured the same way as a new capture) instead of
   being silently dropped.
+- Slack/Discord handshake detection accepts the JSON media type in any case
+  (`Application/JSON; charset=utf-8`), not just a lowercase prefix.
+- `--hmac-header` is validated as an HTTP header name at startup instead of
+  silently never matching.
+- Searching or reading a bin snapshots its records under the store lock and
+  scans outside it, so a large payload search cannot block captures.
 
 ### Security
 
