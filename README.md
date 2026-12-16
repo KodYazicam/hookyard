@@ -389,7 +389,8 @@ hookyard mcp
 
 `import_bin` and `prune_bins` write directly to `HOOKYARD_DATA_FILE`. Avoid
 writing while another inspector is actively capturing to the same file, or the
-last writer wins.
+last writer wins. `pin_bin` goes through the running inspector instead, so it
+does not have that race.
 
 Example client configuration:
 

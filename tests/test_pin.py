@@ -150,7 +150,9 @@ def test_data_file_without_pins_is_backward_compatible(tmp_path) -> None:
     assert store.pinned_bins() == []
 
 
-@pytest.mark.parametrize("pinned", ["demo", {"demo": True}, 3])
+@pytest.mark.parametrize(
+    "pinned", ["demo", {"demo": True}, 3, ["demo", 1]]
+)
 def test_invalid_pinned_value_fails_loudly(tmp_path, pinned) -> None:
     path = tmp_path / "store.json"
     path.write_text(

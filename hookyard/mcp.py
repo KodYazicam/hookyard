@@ -426,8 +426,9 @@ The server is stdio-only and refuses non-loopback URLs. Replay is opt-in and
 still goes through the inspector's SSRF and redirect checks. Replay is also
 rate limited by the inspector (default 10/min; set HOOKYARD_REPLAY_RATE_LIMIT
 there) and audited at GET /api/replay-audit. A 429 is reported to the agent,
-never retried. import_bin and prune_bins write only to HOOKYARD_DATA_FILE and
-only when explicitly called.
+never retried. import_bin and prune_bins write only to HOOKYARD_DATA_FILE;
+pin_bin changes just the pinned marker through the inspector API. All of them
+act only when explicitly called.
 Install the optional dependency with: pip install "hookyard[mcp]"
 """.strip()
 
