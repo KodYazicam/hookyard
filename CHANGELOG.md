@@ -5,7 +5,18 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [1.5.1] - 2026-12-16
+
+A reliability and security patch for the inspector's edges. The live feed
+rejects cross-origin browsers, replay no longer hands captured credentials to
+another origin, a malformed signature timestamp can no longer cost a capture,
+the MCP and tail clients never forward the bearer token across origins, the
+MCP server validates its URL and reports transport failures readably, Ctrl+C
+exits quietly, the HTTPS replay test runs on Python 3.10 again, and the
+version reported by `hookyard --version`, `kodyaz --version`, and the MCP
+server matches the release.
+
+Related: [#124 - fix: keep oversized signature timestamps from crashing capture](https://github.com/KodYazicam/hookyard/pull/124), [#126 - test: run the HTTPS replay connect test on Python 3.10](https://github.com/KodYazicam/hookyard/pull/126), [#128 - fix: keep the token on its origin in the MCP and tail clients](https://github.com/KodYazicam/hookyard/pull/128), [#130 - fix: keep __version__ in sync with the released version](https://github.com/KodYazicam/hookyard/pull/130), [#132 - fix: keep replay credentials on their origin](https://github.com/KodYazicam/hookyard/pull/132), [#134 - fix: reject cross-origin live feed connections](https://github.com/KodYazicam/hookyard/pull/134).
 
 ### Fixed
 
@@ -14,33 +25,57 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   CORS, so a page on any other origin could previously open `/ws` and read
   every captured request. Non-browser clients that send no `Origin` still
   connect, and token auth is unchanged.
-  ([#133](https://github.com/KodYazicam/hookyard/issues/133))
+  ([#134](https://github.com/KodYazicam/hookyard/pull/134), closes
+  [#133](https://github.com/KodYazicam/hookyard/issues/133))
 - Replay no longer forwards captured credential headers (`Authorization`,
   `Cookie`, `X-Api-Key`, `X-Auth-Token`) to a redirect target on another
   origin. urllib copies every header into the redirected request, so a target
   on one localhost port could hand a webhook's credentials to a service on
   another. Same-origin redirects keep the headers, and every redirect still
   goes through the SSRF and metadata checks.
-  ([#131](https://github.com/KodYazicam/hookyard/issues/131))
+  ([#132](https://github.com/KodYazicam/hookyard/pull/132), closes
+  [#131](https://github.com/KodYazicam/hookyard/issues/131))
 - A Stripe or Slack signature header with a timestamp outside the float range
   (for example 400 digits) no longer crashes the catch endpoint and drops the
   webhook. The freshness check compares integers, so the capture is stored
   with `signatures: { "<provider>": false }` instead of failing with a `500`
   (`OverflowError: int too large to convert to float`).
+  ([#124](https://github.com/KodYazicam/hookyard/pull/124), closes
+  [#123](https://github.com/KodYazicam/hookyard/issues/123))
 - `hookyard mcp` and `hookyard tail` no longer forward the bearer token when a
   response redirects to another origin. Both share an opener that follows a
   redirect only within the configured origin, because urllib copies the
-  `Authorization` header into the redirected request.
+  `Authorization` header into the redirected request. The opener is also
+  proxy-free, so the token never reaches an environment proxy.
+  ([#128](https://github.com/KodYazicam/hookyard/pull/128), closes
+  [#127](https://github.com/KodYazicam/hookyard/issues/127))
 - `hookyard mcp` rejects a `HOOKYARD_URL` with a non-numeric or out-of-range
   port at startup (like `hookyard tail`), and reports low-level client errors
   (a read timeout, a reset connection) as a readable `RuntimeError` instead of
   letting `OSError`/`HTTPException` escape from a tool call.
+  ([#128](https://github.com/KodYazicam/hookyard/pull/128), closes
+  [#127](https://github.com/KodYazicam/hookyard/issues/127))
 - `hookyard mcp` exits quietly on Ctrl+C instead of printing a
   `KeyboardInterrupt` traceback.
-- `hookyard --version`, `kodyaz --version`, and the MCP server report 1.5.0
-  again: `hookyard.__version__` had stayed at 1.4.0 when the release bumped
-  only `pyproject.toml`. A test now keeps the two in sync, so the release
-  workflow's pytest step fails before publishing a drifted version.
+  ([#128](https://github.com/KodYazicam/hookyard/pull/128), closes
+  [#127](https://github.com/KodYazicam/hookyard/issues/127))
+- `hookyard --version`, `kodyaz --version`, and the MCP server report the
+  released version again: `hookyard.__version__` had stayed at 1.4.0 when
+  v1.5.0 bumped only `pyproject.toml`. A test now keeps the two in sync, so
+  the release workflow's pytest step fails before publishing a drifted
+  version.
+  ([#130](https://github.com/KodYazicam/hookyard/pull/130), closes
+  [#129](https://github.com/KodYazicam/hookyard/issues/129))
+
+### Tests
+
+- The HTTPS replay connect test runs on Python 3.10 again: it patches the SSL
+  context factory that every supported version uses, so the `test (3.10)` CI
+  job is green instead of red since #120.
+  ([#126](https://github.com/KodYazicam/hookyard/pull/126), closes
+  [#125](https://github.com/KodYazicam/hookyard/issues/125))
+
+**Full changelog:** [v1.5.0...v1.5.1](https://github.com/KodYazicam/hookyard/compare/v1.5.0...v1.5.1)
 
 ## [1.5.0] - 2026-12-16
 
