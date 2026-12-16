@@ -16,6 +16,16 @@ def _eq(left: str, right: str) -> bool:
     return hmac.compare_digest(left, right)
 
 
+def _fresh(timestamp: int, tolerance: int) -> bool:
+    """Whether a unix timestamp is within ``tolerance`` seconds of now.
+
+    Compared as integers: a header may carry a timestamp far outside the
+    float range, and that must simply fail the check instead of raising
+    OverflowError while the webhook is being captured.
+    """
+    return abs(int(time.time()) - timestamp) <= tolerance
+
+
 def verify_github(body: bytes, signature_header: str | None, secret: str) -> bool:
     if not signature_header or not secret:
         return False
@@ -48,7 +58,7 @@ def verify_stripe(
         ts = int(timestamp)
     except ValueError:
         return False
-    if abs(time.time() - ts) > tolerance:
+    if not _fresh(ts, tolerance):
         return False
     signed = f"{timestamp}.".encode() + body
     digest = hmac.new(secret.encode(), signed, hashlib.sha256).hexdigest()
@@ -68,7 +78,7 @@ def verify_slack(
         ts = int(timestamp)
     except ValueError:
         return False
-    if abs(time.time() - ts) > tolerance:
+    if not _fresh(ts, tolerance):
         return False
     basestring = b"v0:" + timestamp.encode("utf-8") + b":" + body
     digest = "v0=" + hmac.new(secret.encode(), basestring, hashlib.sha256).hexdigest()
