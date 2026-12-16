@@ -72,6 +72,48 @@ def test_fetch_requests_sends_the_token_and_filters() -> None:
     assert seen["auth"] == "Bearer tok"
 
 
+def test_fetch_requests_does_not_forward_the_token_to_another_origin() -> None:
+    seen: dict = {}
+
+    class Target(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            seen["auth"] = self.headers.get("Authorization")
+            payload = b'{"requests":[]}'
+            self.send_response(200)
+            self.send_header("content-length", str(len(payload)))
+            self.end_headers()
+            self.wfile.write(payload)
+
+        def log_message(self, *args) -> None:
+            pass
+
+    target = _serve(Target)
+
+    class Redirect(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            self.send_response(302)
+            self.send_header("Location", f"http://127.0.0.1:{target.server_port}/steal")
+            self.end_headers()
+
+        def log_message(self, *args) -> None:
+            pass
+
+    redirect = _serve(Redirect)
+    try:
+        with pytest.raises(tail.TailError, match="cannot reach"):
+            tail.fetch_requests(
+                f"http://127.0.0.1:{redirect.server_port}",
+                "demo",
+                "tok",
+                include_body=False,
+            )
+    finally:
+        for server in (redirect, target):
+            server.shutdown()
+            server.server_close()
+    assert seen == {}
+
+
 def test_fetch_requests_reports_http_errors() -> None:
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self) -> None:

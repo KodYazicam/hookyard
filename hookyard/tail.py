@@ -16,7 +16,9 @@ from collections.abc import Callable
 from typing import Any
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote, urlsplit
-from urllib.request import ProxyHandler, Request, build_opener
+from urllib.request import Request
+
+from .client import loopback_opener
 
 DEFAULT_URL = "http://127.0.0.1:4242"
 DEFAULT_INTERVAL = 1.0
@@ -25,8 +27,9 @@ REQUEST_LIMIT = 500
 MAX_RESPONSE_BYTES = 8 * 1024 * 1024
 
 # Like the MCP client: never let an environment proxy receive the bearer
-# token or captured payloads meant for the inspector.
-_OPENER = build_opener(ProxyHandler({}))
+# token or captured payloads meant for the inspector, and never carry the
+# token across a redirect to another origin.
+_OPENER = loopback_opener()
 
 
 class TailError(RuntimeError):

@@ -600,7 +600,7 @@ app = create_app(secrets={"github": "..."}, allow_remote_replay=False, token="ui
 
 - Default bind is loopback.
 - Replay resolves IPs; metadata stays blocked.
-- The MCP client uses a proxy-free opener for loopback calls and caps API responses at 8 MiB.
+- The MCP client uses a proxy-free opener for loopback calls, keeps the bearer token on the configured origin across redirects, and caps API responses at 8 MiB.
 - UI method/path are rendered with `textContent` (no HTML injection from a crafted webhook path).
 - Do not commit captured payloads (`hookyard.json` is gitignored); they can contain live secrets. Data files and archives are written owner-only (`0600`) through a unique temp file, but the directory and the payloads themselves still deserve protection.
 - Treat `--host 0.0.0.0` without `--token` as “anyone can read my webhooks.”
