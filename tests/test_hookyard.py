@@ -29,6 +29,7 @@ from hookyard.replay import (
     replay,
 )
 from hookyard.signatures import (
+    inspect_headers,
     verify_discord,
     verify_github,
     verify_hmac,
@@ -83,6 +84,29 @@ def test_hmac_signature_hex_and_base64() -> None:
     assert not verify_hmac(body, None, secret)
     assert not verify_hmac(body, digest.hex(), "")
     assert not verify_hmac(body, "é", secret)
+
+
+def test_non_ascii_signature_headers_are_invalid_not_fatal() -> None:
+    """A non-ASCII signature of the expected length must not raise TypeError.
+
+    Starlette decodes header bytes as latin-1, so a client can deliver these
+    values; hmac.compare_digest only accepts ASCII strings.
+    """
+    body = b"{}"
+    timestamp = str(int(time.time()))
+    cases = [
+        ("github", {"x-hub-signature-256": "é" * 71}),
+        ("stripe", {"stripe-signature": f"t={timestamp},v1=" + "é" * 64}),
+        (
+            "slack",
+            {
+                "x-slack-request-timestamp": timestamp,
+                "x-slack-signature": "v0=" + "é" * 64,
+            },
+        ),
+    ]
+    for provider, headers in cases:
+        assert inspect_headers(body, headers, {provider: "secret"}) == {provider: False}
 
 
 def test_app_verifies_generic_hmac_with_custom_header() -> None:
