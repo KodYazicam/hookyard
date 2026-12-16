@@ -212,12 +212,8 @@ def test_replay_request_sends_target(monkeypatch: pytest.MonkeyPatch) -> None:
         return {"ok": True, "status": 200, "headers": {}, "body": ""}
 
     monkeypatch.setattr(mcp, "_post", fake_post)
-    result = mcp.replay_request(
-        "demo", "abc", target="http://127.0.0.1:3000/hook"
-    )
-    assert calls == [
-        ("/api/bins/demo/abc/replay", {"target": "http://127.0.0.1:3000/hook"})
-    ]
+    result = mcp.replay_request("demo", "abc", target="http://127.0.0.1:3000/hook")
+    assert calls == [("/api/bins/demo/abc/replay", {"target": "http://127.0.0.1:3000/hook"})]
     assert result["ok"] is True
 
 
@@ -234,9 +230,7 @@ def test_replay_request_surfaces_429_without_retrying(
             429,
             "Too Many Requests",
             {"Retry-After": "42"},
-            io.BytesIO(
-                b'{"error":"replay rate limit exceeded","limit":10,"retry_after":42}'
-            ),
+            io.BytesIO(b'{"error":"replay rate limit exceeded","limit":10,"retry_after":42}'),
         )
 
     monkeypatch.setattr(mcp, "_open_url", fake_urlopen)
@@ -286,7 +280,7 @@ def test_request_rejects_oversized_responses(
     monkeypatch.setattr(mcp, "MAX_RESPONSE_BYTES", 10)
 
     class FakeResponse:
-        def __enter__(self) -> "FakeResponse":
+        def __enter__(self) -> FakeResponse:
             return self
 
         def __exit__(self, *args: object) -> bool:
@@ -308,18 +302,14 @@ def test_list_presets_passthrough(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def test_diff_requests_forwards_encoded_ids(monkeypatch: pytest.MonkeyPatch) -> None:
     calls: list[str] = []
-    monkeypatch.setattr(
-        mcp, "_get", lambda path: calls.append(path) or {"same": True}
-    )
+    monkeypatch.setattr(mcp, "_get", lambda path: calls.append(path) or {"same": True})
     assert mcp.diff_requests("demo", "a b", "c&d") == {"same": True}
     assert calls == ["/api/bins/demo/diff?left=a%20b&right=c%26d"]
 
 
 def test_list_replay_audit_clamps_the_limit(monkeypatch: pytest.MonkeyPatch) -> None:
     calls: list[str] = []
-    monkeypatch.setattr(
-        mcp, "_get", lambda path: calls.append(path) or {"entries": []}
-    )
+    monkeypatch.setattr(mcp, "_get", lambda path: calls.append(path) or {"entries": []})
     mcp.list_replay_audit(0)
     mcp.list_replay_audit(9_999)
     assert calls == ["/api/replay-audit?limit=1", "/api/replay-audit?limit=200"]
@@ -365,9 +355,7 @@ def test_archive_tools_are_registered_with_a_clear_schema(
     assert "rename" in tools["import_bin"].description.lower()
 
 
-def test_mcp_export_and_import_round_trip(
-    tmp_path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_mcp_export_and_import_round_trip(tmp_path, monkeypatch: pytest.MonkeyPatch) -> None:
     source = tmp_path / "source.json"
     _seed_store(source)
     monkeypatch.setenv("HOOKYARD_DATA_FILE", str(source))
@@ -474,9 +462,7 @@ def test_mcp_import_rejects_unsupported_archive_version(
     assert target.read_bytes() == before
 
 
-def test_mcp_export_unknown_bin_leaves_no_file(
-    tmp_path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_mcp_export_unknown_bin_leaves_no_file(tmp_path, monkeypatch: pytest.MonkeyPatch) -> None:
     source = tmp_path / "source.json"
     _seed_store(source)
     monkeypatch.setenv("HOOKYARD_DATA_FILE", str(source))
@@ -487,9 +473,7 @@ def test_mcp_export_unknown_bin_leaves_no_file(
     assert not output.exists()
 
 
-def test_mcp_export_reports_unwritable_output(
-    tmp_path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_mcp_export_reports_unwritable_output(tmp_path, monkeypatch: pytest.MonkeyPatch) -> None:
     source = tmp_path / "source.json"
     _seed_store(source)
     monkeypatch.setenv("HOOKYARD_DATA_FILE", str(source))
@@ -500,9 +484,7 @@ def test_mcp_export_reports_unwritable_output(
     assert not output.exists()
 
 
-def test_mcp_export_reports_a_corrupt_data_file(
-    tmp_path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_mcp_export_reports_a_corrupt_data_file(tmp_path, monkeypatch: pytest.MonkeyPatch) -> None:
     source = tmp_path / "source.json"
     source.write_text("{oops", encoding="utf-8")
     monkeypatch.setenv("HOOKYARD_DATA_FILE", str(source))
@@ -512,9 +494,7 @@ def test_mcp_export_reports_a_corrupt_data_file(
     assert source.read_text(encoding="utf-8") == "{oops"
 
 
-def test_mcp_archive_tools_require_data_file(
-    tmp_path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_mcp_archive_tools_require_data_file(tmp_path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("HOOKYARD_DATA_FILE", raising=False)
 
     with pytest.raises(RuntimeError, match="HOOKYARD_DATA_FILE"):
@@ -556,9 +536,7 @@ def test_prune_bins_tool_is_registered_with_a_clear_schema(
     assert "HOOKYARD_MAX_BINS" in tools["prune_bins"].description
 
 
-def test_mcp_prune_bins_dry_run_then_apply(
-    tmp_path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_mcp_prune_bins_dry_run_then_apply(tmp_path, monkeypatch: pytest.MonkeyPatch) -> None:
     path = tmp_path / "store.json"
     _seed_retention_bins(path)
     monkeypatch.setenv("HOOKYARD_DATA_FILE", str(path))
@@ -608,9 +586,7 @@ def test_mcp_prune_bins_requires_data_file(
         mcp.prune_bins()
 
 
-def test_mcp_prune_bins_rejects_invalid_env(
-    tmp_path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_mcp_prune_bins_rejects_invalid_env(tmp_path, monkeypatch: pytest.MonkeyPatch) -> None:
     path = tmp_path / "store.json"
     _seed_retention_bins(path)
     monkeypatch.setenv("HOOKYARD_DATA_FILE", str(path))

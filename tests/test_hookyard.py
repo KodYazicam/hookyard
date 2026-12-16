@@ -16,9 +16,9 @@ from fastapi import WebSocketDisconnect
 from fastapi.testclient import TestClient
 
 from hookyard.app import create_app
-from hookyard.signatures import verify_github, verify_stripe, verify_slack, verify_discord, verify_hmac
+from hookyard.cli import build_parser
+from hookyard.cli import main as cli_main
 from hookyard.persist import JsonFileStore
-from hookyard.store import MemoryStore, new_record
 from hookyard.replay import (
     MAX_RESPONSE_BODY,
     _check_connected_peer,
@@ -26,8 +26,14 @@ from hookyard.replay import (
     pretty_json,
     replay,
 )
-from hookyard.cli import build_parser
-from hookyard.cli import main as cli_main
+from hookyard.signatures import (
+    verify_discord,
+    verify_github,
+    verify_hmac,
+    verify_slack,
+    verify_stripe,
+)
+from hookyard.store import MemoryStore, new_record
 
 
 def test_github_signature() -> None:
@@ -120,7 +126,7 @@ def test_host_allowed_blocks_public_and_metadata() -> None:
     assert ok
     ok, _ = host_allowed("10.0.0.5", False)
     assert ok
-    ok, reason = host_allowed("172.32.0.1", False)
+    ok, _reason = host_allowed("172.32.0.1", False)
     assert not ok
     ok, _ = host_allowed("172.16.0.1", False)
     assert ok
@@ -256,9 +262,7 @@ def test_replay_does_not_block_the_event_loop() -> None:
         async def scenario() -> float:
             app = create_app()
             transport = httpx.ASGITransport(app=app)
-            async with httpx.AsyncClient(
-                transport=transport, base_url="http://test"
-            ) as client:
+            async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
                 caught = await client.post("/b/demo", content=b"{}")
                 request_id = caught.json()["id"]
                 task = asyncio.create_task(
@@ -378,7 +382,9 @@ def test_api_search_and_method_filters() -> None:
     rows = client.get("/api/bins/filters", params={"method": "get"}).json()["requests"]
     assert [r["method"] for r in rows] == ["GET"]
 
-    rows = client.get("/api/bins/filters", params={"method": "POST", "q": "payment"}).json()["requests"]
+    rows = client.get("/api/bins/filters", params={"method": "POST", "q": "payment"}).json()[
+        "requests"
+    ]
     assert len(rows) == 1
     assert rows[0]["path"] == "/hooks/stripe"
 
@@ -411,18 +417,13 @@ def test_api_can_omit_request_bodies() -> None:
     )
     full = client.get("/api/bins/demo").json()["requests"][0]
     assert full["body"] == '{"secret":1}'
-    lean = client.get(
-        "/api/bins/demo", params={"include_body": "false"}
-    ).json()["requests"][0]
+    lean = client.get("/api/bins/demo", params={"include_body": "false"}).json()["requests"][0]
     assert "body" not in lean
     assert lean["id"] == full["id"]
     assert lean["headers"] == full["headers"]
     assert lean["size"] == full["size"]
     assert lean["signatures"] == full["signatures"]
-    assert (
-        client.get("/api/bins/demo", params={"include_body": "maybe"}).status_code
-        == 422
-    )
+    assert client.get("/api/bins/demo", params={"include_body": "maybe"}).status_code == 422
 
 
 def test_token_protects_ui_not_catch() -> None:
@@ -462,15 +463,18 @@ def test_websocket_auth_accepts_the_http_token_sources() -> None:
 )
 def test_websocket_auth_rejects_bad_tokens(url, kwargs) -> None:
     client = TestClient(create_app(token="tok"))
-    with pytest.raises(WebSocketDisconnect):
-        with client.websocket_connect(url, **kwargs):
-            pass
+    with pytest.raises(WebSocketDisconnect), client.websocket_connect(url, **kwargs):
+        pass
 
 
 def test_discord_ping_requires_key() -> None:
     app = create_app()
     client = TestClient(app)
-    res = client.post("/b/demo", content=b'{"type":1}', headers={"content-type": "application/json"})
+    res = client.post(
+        "/b/demo",
+        content=b'{"type":1}',
+        headers={"content-type": "application/json"},
+    )
     assert res.status_code == 401
 
 
@@ -603,9 +607,7 @@ def test_oversized_body_is_rejected_without_storing(monkeypatch) -> None:
     assert client.post("/b/big", content=b"x" * 16).status_code == 200
 
 
-def test_capture_does_not_rewrite_the_data_file_for_an_existing_bin(
-    tmp_path, monkeypatch
-) -> None:
+def test_capture_does_not_rewrite_the_data_file_for_an_existing_bin(tmp_path, monkeypatch) -> None:
     path = tmp_path / "store.json"
     store = JsonFileStore(path)
     store.create_bin("demo")
@@ -642,9 +644,7 @@ def test_cli_rejects_out_of_range_ports(port, monkeypatch, capsys) -> None:
 def test_cli_forwards_a_valid_port(monkeypatch) -> None:
     calls = {}
     monkeypatch.setattr("hookyard.app.create_app", lambda **kwargs: object())
-    monkeypatch.setattr(
-        "uvicorn.run", lambda app, **kwargs: calls.update(kwargs)
-    )
+    monkeypatch.setattr("uvicorn.run", lambda app, **kwargs: calls.update(kwargs))
 
     assert cli_main(["--port", "65535"]) == 0
     assert calls["port"] == 65535

@@ -180,9 +180,7 @@ def test_json_store_rejects_invalid_retention_before_creating_a_file(tmp_path) -
 
 
 def test_cli_parser_accepts_retention_flags() -> None:
-    args = build_parser().parse_args(
-        ["--max-bins", "3", "--max-age-days", "1.5"]
-    )
+    args = build_parser().parse_args(["--max-bins", "3", "--max-age-days", "1.5"])
     assert args.max_bins == 3
     assert args.max_age_days == 1.5
 
@@ -233,16 +231,19 @@ def test_cli_wires_flags_and_env_into_the_store(tmp_path, monkeypatch) -> None:
     monkeypatch.setattr("uvicorn.run", lambda *args, **kwargs: None)
 
     path = tmp_path / "store.json"
-    assert cli_main(
-        [
-            "--data-file",
-            str(path),
-            "--max-bins",
-            "3",
-            "--max-age-days",
-            "2.5",
-        ]
-    ) == 0
+    assert (
+        cli_main(
+            [
+                "--data-file",
+                str(path),
+                "--max-bins",
+                "3",
+                "--max-age-days",
+                "2.5",
+            ]
+        )
+        == 0
+    )
     store = captured["store"]
     assert store.max_bins == 3
     assert store.max_age_days == 2.5

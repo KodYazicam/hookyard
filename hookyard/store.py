@@ -4,8 +4,9 @@ import math
 import secrets
 import threading
 import time
-from dataclasses import dataclass, field, asdict, replace
-from typing import Any, Callable
+from collections.abc import Callable
+from dataclasses import asdict, dataclass, field, replace
+from typing import Any
 
 
 @dataclass
@@ -191,9 +192,7 @@ class MemoryStore:
 
         dropped = set(removed)
         remaining = {
-            bin_id: records
-            for bin_id, records in self._bins.items()
-            if bin_id not in dropped
+            bin_id: records for bin_id, records in self._bins.items() if bin_id not in dropped
         }
         if self.max_bins is not None and len(remaining) > self.max_bins:
             # Empty bins have no activity; drop them before data-bearing bins,
@@ -241,9 +240,9 @@ class MemoryStore:
         with self._lock:
             if bin_id in self._bins:
                 raise ValueError(f"bin {bin_id!r} already exists")
-            self._bins[bin_id] = [
-                replace(record, bin_id=bin_id) for record in records
-            ][: self.limit]
+            self._bins[bin_id] = [replace(record, bin_id=bin_id) for record in records][
+                : self.limit
+            ]
             self._prune_locked()
 
     def subscribe(self, listener: Listener) -> Callable[[], None]:
@@ -259,10 +258,7 @@ class MemoryStore:
 def _matches(record: RequestRecord, needle: str) -> bool:
     if needle in record.path.casefold() or needle in record.body.casefold():
         return True
-    return any(
-        needle in f"{key}: {value}".casefold()
-        for key, value in record.headers.items()
-    )
+    return any(needle in f"{key}: {value}".casefold() for key, value in record.headers.items())
 
 
 def new_record(
@@ -291,9 +287,7 @@ def new_record(
     )
 
 
-def record_from_dict(
-    bin_id: str, item: Any, *, strict: bool = False
-) -> RequestRecord:
+def record_from_dict(bin_id: str, item: Any, *, strict: bool = False) -> RequestRecord:
     """Build a record from persisted JSON.
 
     Non-strict mode keeps the old data-file behaviour (missing method/path get
@@ -334,8 +328,7 @@ def record_from_dict(
 
     headers = item.get("headers", {})
     if not isinstance(headers, dict) or not all(
-        isinstance(key, str) and isinstance(value, str)
-        for key, value in headers.items()
+        isinstance(key, str) and isinstance(value, str) for key, value in headers.items()
     ):
         raise ValueError("'headers' must be an object of string keys and values")
 
@@ -366,12 +359,9 @@ def record_from_dict(
 
     signatures = item.get("signatures", {})
     if not isinstance(signatures, dict) or not all(
-        isinstance(key, str) and isinstance(value, bool)
-        for key, value in signatures.items()
+        isinstance(key, str) and isinstance(value, bool) for key, value in signatures.items()
     ):
-        raise ValueError(
-            "'signatures' must be an object of string keys and boolean values"
-        )
+        raise ValueError("'signatures' must be an object of string keys and boolean values")
 
     return RequestRecord(
         id=ident,

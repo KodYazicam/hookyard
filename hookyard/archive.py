@@ -7,12 +7,14 @@ secrets), so treat them like the data file itself.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import re
+from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Iterable
+from typing import Any
 
 from .store import MemoryStore, RequestRecord, record_from_dict
 
@@ -41,39 +43,28 @@ def export_payload(
 ) -> dict[str, Any]:
     """Build the JSON payload for one bin without touching the filesystem."""
     if not isinstance(bin_id, str) or not BIN_ID_RE.fullmatch(bin_id):
-        raise ArchiveError(
-            f"invalid 'bin' {bin_id!r}; must match [A-Za-z0-9._-]{{1,64}}"
-        )
+        raise ArchiveError(f"invalid 'bin' {bin_id!r}; must match [A-Za-z0-9._-]{{1,64}}")
     return {
         "format": ARCHIVE_FORMAT,
         "version": ARCHIVE_VERSION,
         "bin": bin_id,
-        "exported_at": exported_at
-        or datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "exported_at": exported_at or datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "requests": [record.to_dict() for record in records],
     }
 
 
-def write_archive(
-    path: str | Path, bin_id: str, records: Iterable[RequestRecord]
-) -> None:
+def write_archive(path: str | Path, bin_id: str, records: Iterable[RequestRecord]) -> None:
     """Write an archive via a temporary file, then atomically replace the target."""
     target = Path(path)
     temporary = target.with_name(target.name + ".tmp")
     payload = export_payload(bin_id, records)
     try:
-        temporary.write_text(
-            json.dumps(payload, indent=2) + "\n", encoding="utf-8"
-        )
+        temporary.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
         temporary.replace(target)
     except OSError as error:
-        try:
+        with contextlib.suppress(OSError):
             temporary.unlink()
-        except OSError:
-            pass
-        raise ArchiveError(
-            f"cannot write archive {target}: {error.strerror or error}"
-        ) from error
+        raise ArchiveError(f"cannot write archive {target}: {error.strerror or error}") from error
 
 
 def load_archive(path: str | Path) -> Archive:
@@ -83,9 +74,7 @@ def load_archive(path: str | Path) -> Archive:
     except UnicodeDecodeError as error:
         raise ArchiveError(f"{file} is not valid UTF-8: {error}") from error
     except OSError as error:
-        raise ArchiveError(
-            f"cannot read archive {file}: {error.strerror or error}"
-        ) from error
+        raise ArchiveError(f"cannot read archive {file}: {error.strerror or error}") from error
     try:
         raw = json.loads(text)
     except json.JSONDecodeError as error:
@@ -111,10 +100,7 @@ def parse_archive(raw: Any, *, source: str | None = None) -> Archive:
     if isinstance(version, bool) or not isinstance(version, int):
         fail("'version' must be an integer")
     if version != ARCHIVE_VERSION:
-        fail(
-            f"unsupported archive version {version}; "
-            f"supported: {ARCHIVE_VERSION}"
-        )
+        fail(f"unsupported archive version {version}; supported: {ARCHIVE_VERSION}")
 
     archive_format = raw.get("format")
     if archive_format is not None and archive_format != ARCHIVE_FORMAT:
@@ -166,9 +152,7 @@ def unique_bin_id(existing: Iterable[str], base: str) -> str:
     raise ArchiveError(f"cannot find a free bin name for {base!r}")
 
 
-def import_archive(
-    store: MemoryStore, archive: Archive, *, rename: bool = False
-) -> str:
+def import_archive(store: MemoryStore, archive: Archive, *, rename: bool = False) -> str:
     """Import all records from an archive and return the destination bin id."""
     if archive.bin_id in store.bins():
         if not rename:

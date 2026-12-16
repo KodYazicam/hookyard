@@ -145,10 +145,7 @@ def test_diff_endpoint() -> None:
     assert same["same"] is True
     assert same["changes"] == {}
 
-    assert (
-        client.get("/api/bins/demo/diff", params={"left": one["id"]}).status_code
-        == 400
-    )
+    assert client.get("/api/bins/demo/diff", params={"left": one["id"]}).status_code == 400
     assert (
         client.get(
             "/api/bins/demo/diff",

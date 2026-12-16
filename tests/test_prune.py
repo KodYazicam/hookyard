@@ -88,12 +88,7 @@ def test_prune_removes_bins_and_reports_the_count(tmp_path, capsys) -> None:
         [("oldest", now), ("middle", now + 1), ("newest", now + 2)],
     )
 
-    assert (
-        cli_main(
-            ["prune", "--data-file", str(path), "--max-bins", "1"]
-        )
-        == 0
-    )
+    assert cli_main(["prune", "--data-file", str(path), "--max-bins", "1"]) == 0
 
     out = capsys.readouterr().out
     assert "removed 2 bins" in out
@@ -123,9 +118,7 @@ def test_prune_uses_env_limits(tmp_path, monkeypatch, capsys) -> None:
     assert JsonFileStore(path).bins() == ["fresh"]
 
 
-def test_prune_with_retention_off_removes_nothing(
-    tmp_path, monkeypatch, capsys
-) -> None:
+def test_prune_with_retention_off_removes_nothing(tmp_path, monkeypatch, capsys) -> None:
     now = time.time()
     path = tmp_path / "store.json"
     _seed(path, [("oldest", now), ("newest", now + 1)])
@@ -187,9 +180,7 @@ def test_prune_dry_run_does_not_create_a_missing_file(tmp_path) -> None:
     assert not path.parent.exists()
 
 
-def test_failed_prune_write_leaves_the_data_file_intact(
-    tmp_path, monkeypatch
-) -> None:
+def test_failed_prune_write_leaves_the_data_file_intact(tmp_path, monkeypatch) -> None:
     now = time.time()
     path = tmp_path / "store.json"
     _seed(path, [("oldest", now), ("newest", now + 1)])

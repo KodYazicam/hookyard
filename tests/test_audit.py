@@ -33,11 +33,9 @@ def test_rate_limit_default_and_env(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.mark.parametrize("raw", ["0", "-1", "abc", "1.5", "true"])
-def test_rate_limit_rejects_invalid_env(
-    monkeypatch: pytest.MonkeyPatch, raw: str
-) -> None:
+def test_rate_limit_rejects_invalid_env(monkeypatch: pytest.MonkeyPatch, raw: str) -> None:
     monkeypatch.setenv(audit.REPLAY_RATE_LIMIT_ENV, raw)
-    with pytest.raises(ValueError, match="HOOKYARD_REPLAY_RATE_LIMIT|positive integer"):
+    with pytest.raises(ValueError, match=r"HOOKYARD_REPLAY_RATE_LIMIT|positive integer"):
         audit.resolve_replay_rate_limit()
 
 
@@ -203,9 +201,7 @@ def test_replay_rate_limit_returns_429_without_calling_target(
     target = f"http://127.0.0.1:{server.server_port}/hook"
 
     for _ in range(2):
-        res = client.post(
-            f"/api/bins/demo/{record_id}/replay", json={"target": target}
-        )
+        res = client.post(f"/api/bins/demo/{record_id}/replay", json={"target": target})
         assert res.status_code == 200
         assert res.json()["status"] == 204
     assert handler.hits == 2
@@ -287,8 +283,6 @@ def test_audit_endpoint_is_token_protected() -> None:
     client = TestClient(create_app(token="s3cret"))
     assert client.get("/api/replay-audit").status_code == 401
     assert (
-        client.get(
-            "/api/replay-audit", headers={"Authorization": "Bearer s3cret"}
-        ).status_code
+        client.get("/api/replay-audit", headers={"Authorization": "Bearer s3cret"}).status_code
         == 200
     )
