@@ -14,6 +14,7 @@ let pinnedBins = new Set();
 let currentItems = [];
 let searchTimer = 0;
 let loadSeq = 0;
+let currentBin = null;
 
 function binId() {
   return binEl.value.trim() || "demo";
@@ -52,10 +53,25 @@ async function loadPins() {
     if (!res.ok) return;
     const data = await res.json();
     pinnedBins = new Set(Array.isArray(data.pinned) ? data.pinned : []);
+    const datalist = document.getElementById("bins");
+    if (datalist) {
+      datalist.replaceChildren();
+      for (const bin of Array.isArray(data.bins) ? data.bins : []) {
+        const option = document.createElement("option");
+        option.value = bin;
+        datalist.appendChild(option);
+      }
+    }
   } catch {
     pinnedBins = new Set();
   }
   updatePinButton();
+}
+
+function resetDetail() {
+  selectedId = null;
+  selectedPreset = null;
+  detailEl.innerHTML = '<p class="empty">Waiting for webhooks…</p>';
 }
 
 function filterQuery() {
@@ -70,6 +86,14 @@ function filterQuery() {
 
 async function loadBin() {
   refreshUrl();
+  const bin = binId();
+  if (bin !== currentBin) {
+    // The detail pane, replay target, and diff picker all belong to the
+    // previously selected request; never carry them into another bin.
+    currentBin = bin;
+    resetDetail();
+    updatePinButton();
+  }
   const seq = ++loadSeq;
   try {
     const created = await fetch("/api/bins", {
@@ -351,9 +375,7 @@ document.getElementById("clear").onclick = async () => {
       headers: authHeaders(),
     });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    selectedId = null;
-    selectedPreset = null;
-    detailEl.innerHTML = '<p class="empty">Waiting for webhooks…</p>';
+    resetDetail();
     await loadBin();
   } catch (error) {
     emptyEl.hidden = false;
