@@ -407,15 +407,21 @@ def create_app(
         if request.headers.get("content-type", "").startswith("application/json"):
             try:
                 parsed = json.loads(record.body)
-                if isinstance(parsed, dict) and parsed.get("type") == 1:
-                    if "discord" not in secrets:
-                        return JSONResponse(
-                            {"error": "discord public key is required to ACK PINGs"},
-                            status_code=401,
-                        )
-                    if signatures.get("discord"):
-                        return JSONResponse({"type": 1})
-                    return JSONResponse({"error": "invalid discord signature"}, status_code=401)
+                if isinstance(parsed, dict):
+                    if parsed.get("type") == "url_verification":
+                        # Slack's Events API handshake: echo the challenge.
+                        challenge = parsed.get("challenge")
+                        if isinstance(challenge, str):
+                            return JSONResponse({"challenge": challenge})
+                    if parsed.get("type") == 1:
+                        if "discord" not in secrets:
+                            return JSONResponse(
+                                {"error": "discord public key is required to ACK PINGs"},
+                                status_code=401,
+                            )
+                        if signatures.get("discord"):
+                            return JSONResponse({"type": 1})
+                        return JSONResponse({"error": "invalid discord signature"}, status_code=401)
             except json.JSONDecodeError:
                 pass
         return JSONResponse({"ok": True, "id": record.id, "bin": bin_id})
