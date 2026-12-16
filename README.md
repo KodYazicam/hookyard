@@ -64,6 +64,7 @@ Catch URLs (`/b/{bin}`) stay public so vendors can POST. The UI and `/api/*` can
 - Python **3.10+**
 - Optional: [PyNaCl](https://pypi.org/project/PyNaCl/) for Discord Ed25519 (`pip install -e ".[discord]"`)
 - Optional: [MCP Python SDK](https://pypi.org/project/mcp/) for the agent server (`pip install -e ".[mcp]"`)
+- Optional: [PyYAML](https://pypi.org/project/PyYAML/) for YAML OpenAPI specs (`pip install -e ".[yaml]"`)
 - Optional: Cloudflare Tunnel / ngrok if a vendor must reach your machine
 
 ## Install
@@ -278,17 +279,19 @@ Replay is rate limited and audited:
 
 ## OpenAPI replay targets
 
-If your receiving service has an OpenAPI 3 **JSON** document, hookyard can match a captured `method` + `path` to an operation and suggest the replay URL:
+If your receiving service has an OpenAPI 3 **JSON or YAML** document, hookyard can match a captured `method` + `path` to an operation and suggest the replay URL:
 
 ```bash
 hookyard --openapi ./openapi.json
+# YAML needs PyYAML: pip install -e ".[yaml]"
+hookyard --openapi ./openapi.yaml
 # spec servers point at production? override suggestions for your local service:
 hookyard --openapi ./openapi.json --openapi-base-url http://127.0.0.1:3000
 ```
 
 The UI pre-fills the replay target for a matching request and shows the operation id. `GET /api/bins/{id}/{req}/openapi` returns the same data for scripts.
 
-- OpenAPI **3.0 and 3.1, JSON only** for now; YAML is not parsed.
+- OpenAPI **3.0 and 3.1**, JSON or YAML. YAML is read for `.yaml`/`.yml` paths and needs the optional PyYAML extra (`hookyard[yaml]`).
 - Server precedence: operation → path → root document. Relative server URLs need `--openapi-base-url`.
 - `{param}` placeholders use path-parameter examples, defaults, or enums and are URL-encoded. Unknown placeholders stay as `{param}` for you to fill.
 - Example bodies come from `example`/`examples`, or are generated from the schema with local `$ref`s resolved.
