@@ -302,3 +302,19 @@ def test_cli_openapi_flags() -> None:
     )
     assert args.openapi == "spec.json"
     assert args.openapi_base_url == "http://127.0.0.1:3000"
+
+
+def test_a_malformed_base_url_produces_no_target() -> None:
+    found = operations({"openapi": "3.1.0", "paths": {"/hook": {"post": {}}}}, "http://[::1")
+    assert len(found) == 1
+    assert found[0].target is None
+
+
+def test_a_malformed_server_url_is_skipped() -> None:
+    document = {
+        "openapi": "3.1.0",
+        "servers": [{"url": "http://[::1"}, {"url": "http://127.0.0.1:3000"}],
+        "paths": {"/hook": {"post": {}}},
+    }
+    found = operations(document)
+    assert found[0].target == "http://127.0.0.1:3000/hook"

@@ -274,7 +274,11 @@ def replay(
     allow_remote: bool = False,
     extra_headers: dict[str, str] | None = None,
 ) -> dict[str, Any]:
-    parsed = urlparse(target)
+    try:
+        parsed = urlparse(target)
+    except ValueError:
+        # An unbalanced IPv6 bracket (http://[::1) raises instead of parsing.
+        return {"ok": False, "status": 0, "headers": {}, "body": "target must be http(s)"}
     if parsed.scheme not in {"http", "https"} or not parsed.netloc:
         return {"ok": False, "status": 0, "headers": {}, "body": "target must be http(s)"}
     hostname = parsed.hostname or ""

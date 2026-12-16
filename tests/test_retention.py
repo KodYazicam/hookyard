@@ -8,6 +8,7 @@ import pytest
 from hookyard.cli import build_parser
 from hookyard.cli import main as cli_main
 from hookyard.persist import JsonFileStore
+from hookyard.retention import resolve_retention
 from hookyard.store import MemoryStore, new_record
 
 DAY = 86_400.0
@@ -255,3 +256,8 @@ def test_cli_wires_flags_and_env_into_the_store(tmp_path, monkeypatch) -> None:
     store = captured["store"]
     assert store.max_bins == 4
     assert store.max_age_days == 7.0
+
+
+def test_resolve_retention_rejects_an_overflowing_age() -> None:
+    with pytest.raises(ValueError, match="max-age-days"):
+        resolve_retention(max_age_days=10**400)
