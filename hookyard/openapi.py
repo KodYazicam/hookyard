@@ -1,8 +1,7 @@
 """Turn OpenAPI 3 operations into replay target suggestions.
 
-JSON documents only for now: hookyard has no YAML dependency, and adding one
-just to read a spec would be a bigger change than this feature needs.
-"""
+JSON documents work out of the box; YAML needs the optional PyYAML extra
+(``hookyard[yaml]``)."""
 
 from __future__ import annotations
 
