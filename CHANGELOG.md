@@ -16,6 +16,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the normal failed-replay result, a malformed `--openapi-base-url` exits `2`
   (a malformed server URL in a spec just yields no target), and overflowing
   retention numbers raise `ValueError`.
+- API responses no longer return 500 when a stored payload contains an
+  unpaired surrogate (a hand-edited data file or an imported archive): only
+  the characters UTF-8 cannot encode are replaced, everything else is sent
+  unchanged.
 
 ## [1.2.0] - 2026-12-16
 

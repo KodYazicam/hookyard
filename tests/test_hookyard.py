@@ -23,6 +23,7 @@ from hookyard.app import Hub, create_app
 from hookyard.cli import build_parser
 from hookyard.cli import main as cli_main
 from hookyard.persist import JsonFileStore
+from hookyard.presets import ReplayPreset
 from hookyard.replay import (
     MAX_RESPONSE_BODY,
     _check_connected_peer,
@@ -1137,3 +1138,55 @@ def test_cli_rejects_a_malformed_openapi_base_url(tmp_path, capsys, monkeypatch)
     spec.write_text(json.dumps({"openapi": "3.1.0", "paths": {}}), encoding="utf-8")
     assert cli_main(["--openapi", str(spec), "--openapi-base-url", "http://[::1"]) == 2
     assert "openapi-base-url" in capsys.readouterr().err
+
+
+def _surrogate_record(bin_id: str, body: str):
+    return new_record(bin_id, "POST", "/hook", "", {}, body, "127.0.0.1")
+
+
+def test_api_serves_records_with_unpaired_surrogates() -> None:
+    store = MemoryStore()
+    left = _surrogate_record("demo", "\ud800 left")
+    right = _surrogate_record("demo", "\udfff right")
+    store.add(left)
+    store.add(right)
+    client = TestClient(create_app(store=store))
+
+    listed = client.get("/api/bins/demo")
+    assert listed.status_code == 200
+    assert {row["id"] for row in listed.json()["requests"]} == {left.id, right.id}
+
+    detail = client.get(f"/api/bins/demo/{left.id}")
+    assert detail.status_code == 200
+    assert detail.json()["body"] == "? left"
+
+    diff = client.get(f"/api/bins/demo/diff?left={left.id}&right={right.id}")
+    assert diff.status_code == 200
+    assert diff.json()["same"] is False
+
+    curl = client.get(f"/api/bins/demo/{left.id}/curl")
+    assert curl.status_code == 200
+    assert "\ud800" not in curl.json()["curl"]
+
+
+def test_api_serves_a_preset_with_an_unpaired_surrogate() -> None:
+    preset = ReplayPreset(name="p\ud800", target="http://127.0.0.1:1/\udfff")
+    client = TestClient(create_app(replay_presets=[preset]))
+
+    response = client.get("/api/presets")
+
+    assert response.status_code == 200
+    assert response.json()["presets"] == [
+        {"name": "p?", "target": "http://127.0.0.1:1/?", "sign": None}
+    ]
+
+
+def test_api_keeps_ordinary_unicode() -> None:
+    store = MemoryStore()
+    store.add(_surrogate_record("demo", "şifre 👍 日本語"))
+    client = TestClient(create_app(store=store))
+
+    response = client.get("/api/bins/demo")
+
+    assert response.status_code == 200
+    assert response.json()["requests"][0]["body"] == "şifre 👍 日本語"
