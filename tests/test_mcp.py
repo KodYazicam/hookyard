@@ -3,6 +3,8 @@ from __future__ import annotations
 import asyncio
 import io
 import json
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.error import HTTPError
 
 import pytest
@@ -233,7 +235,7 @@ def test_replay_request_surfaces_429_without_retrying(
             ),
         )
 
-    monkeypatch.setattr(mcp, "urlopen", fake_urlopen)
+    monkeypatch.setattr(mcp, "_open_url", fake_urlopen)
     with pytest.raises(RuntimeError, match="429") as info:
         mcp.replay_request("demo", "abc", target="http://127.0.0.1:9/hook")
 
@@ -241,6 +243,57 @@ def test_replay_request_surfaces_429_without_retrying(
     assert "rate limit" in message
     assert "42" in message
     assert len(calls) == 1
+
+
+def test_request_ignores_environment_proxies(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    class Ok(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            body = b'{"status":"ok"}'
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *args: object) -> None:
+            return
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Ok)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    monkeypatch.setenv("HOOKYARD_URL", f"http://127.0.0.1:{server.server_port}")
+    # A proxy must never see the bearer token or webhook data for loopback.
+    monkeypatch.setenv("HTTP_PROXY", "http://127.0.0.1:9")
+    monkeypatch.setenv("http_proxy", "http://127.0.0.1:9")
+    monkeypatch.setenv("NO_PROXY", "")
+    monkeypatch.setenv("no_proxy", "")
+    try:
+        assert mcp.health() == {"status": "ok"}
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def test_request_rejects_oversized_responses(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("HOOKYARD_URL", "http://127.0.0.1:4242")
+    monkeypatch.setattr(mcp, "MAX_RESPONSE_BYTES", 10)
+
+    class FakeResponse:
+        def __enter__(self) -> "FakeResponse":
+            return self
+
+        def __exit__(self, *args: object) -> bool:
+            return False
+
+        def read(self, size: int = -1) -> bytes:
+            return b"x" * 11
+
+    monkeypatch.setattr(mcp, "_open_url", lambda request, timeout=10: FakeResponse())
+    with pytest.raises(RuntimeError, match="exceeds"):
+        mcp.health()
 
 
 def test_list_presets_passthrough(monkeypatch: pytest.MonkeyPatch) -> None:
