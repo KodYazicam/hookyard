@@ -49,6 +49,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
+- Replay now validates the address of the socket it actually connected to, so a
+  hostname that changes DNS answers between the check and the connection cannot
+  reach blocked addresses; environment proxies are ignored for replay.
+- Replay read timeouts, connection resets, and malformed responses return the
+  documented generic failure instead of raising.
 - Replay now re-validates every redirect target with the SSRF host checks before following it.
 - Replay failures return a generic message instead of exposing internal exception details.
 
