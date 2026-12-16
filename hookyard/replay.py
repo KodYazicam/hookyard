@@ -222,12 +222,10 @@ class _PeerCheckedHTTPSHandler(urllib.request.HTTPSHandler):
 
     def https_open(self, req):  # type: ignore[no-untyped-def]
         connection = partial(_PeerCheckedHTTPSConnection, allow_remote=self.allow_remote)
-        return self.do_open(
-            connection,
-            req,
-            context=self._context,
-            check_hostname=self._check_hostname,
-        )
+        # HTTPSHandler already folded its hostname policy into self._context;
+        # forwarding a separate check_hostname kwarg would reach the
+        # connection factory and is not part of do_open's contract.
+        return self.do_open(connection, req, context=self._context)
 
 
 def _replay_opener(allow_remote: bool) -> urllib.request.OpenerDirector:
