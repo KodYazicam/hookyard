@@ -4,7 +4,7 @@ import hmac
 import json
 import re
 from pathlib import Path
-from typing import Any
+from typing import Annotated, Any
 
 from fastapi import Body, FastAPI, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import HTMLResponse, JSONResponse, Response
@@ -114,7 +114,7 @@ def create_app(
         if path.startswith("/static/"):
             return await call_next(request)
         if not _token_ok(request, token):
-            if path.startswith("/api") or path.startswith("/ws"):
+            if path.startswith(("/api", "/ws")):
                 return JSONResponse({"error": "unauthorized"}, status_code=401)
             html = (
                 "<!doctype html><meta charset=utf-8><title>hookyard</title>"
@@ -138,7 +138,9 @@ def create_app(
         return {"status": "ok", "name": "hookyard"}
 
     @app.post("/api/bins")
-    async def create_bin(payload: dict[str, Any] | None = Body(default=None)) -> Response:
+    async def create_bin(
+        payload: Annotated[dict[str, Any] | None, Body()] = None,
+    ) -> Response:
         bin_id = (payload or {}).get("id")
         if bin_id is not None and not isinstance(bin_id, str):
             return JSONResponse({"error": "id must be a string"}, status_code=400)
@@ -217,7 +219,7 @@ def create_app(
     @app.put("/api/bins/{bin_id}/pin")
     async def set_bin_pin(
         bin_id: str,
-        payload: dict[str, Any] | None = Body(default=None),
+        payload: Annotated[dict[str, Any] | None, Body()] = None,
     ) -> Response:
         pinned = (payload or {}).get("pinned", True)
         if not isinstance(pinned, bool):
@@ -359,8 +361,14 @@ def create_app(
         except WebSocketDisconnect:
             hub.disconnect(ws)
 
-    @app.api_route("/b/{bin_id}", methods=["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"])
-    @app.api_route("/b/{bin_id}/{path:path}", methods=["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"])
+    @app.api_route(
+        "/b/{bin_id}",
+        methods=["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"],
+    )
+    @app.api_route(
+        "/b/{bin_id}/{path:path}",
+        methods=["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"],
+    )
     async def catch(bin_id: str, request: Request, path: str = "") -> Response:
         if not BIN_ID_RE.match(bin_id):
             return JSONResponse({"error": "invalid bin id"}, status_code=400)
@@ -374,7 +382,7 @@ def create_app(
         body = b"".join(chunks)
         if bin_id not in store.bins():
             store.create_bin(bin_id)
-        headers = {k: v for k, v in request.headers.items()}
+        headers = dict(request.headers.items())
         signatures = inspect_headers(body, headers, secrets, hmac_header)
         record = new_record(
             bin_id=bin_id,

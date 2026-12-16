@@ -154,9 +154,7 @@ class _PeerCheckedHTTPSConnection(http.client.HTTPSConnection):
             self.close()
             raise
         server_hostname = self._tunnel_host or self.host
-        self.sock = self._context.wrap_socket(
-            self.sock, server_hostname=server_hostname
-        )
+        self.sock = self._context.wrap_socket(self.sock, server_hostname=server_hostname)
 
 
 class _PeerCheckedHTTPHandler(urllib.request.HTTPHandler):
@@ -165,9 +163,7 @@ class _PeerCheckedHTTPHandler(urllib.request.HTTPHandler):
         super().__init__()
 
     def http_open(self, req):  # type: ignore[no-untyped-def]
-        connection = partial(
-            _PeerCheckedHTTPConnection, allow_remote=self.allow_remote
-        )
+        connection = partial(_PeerCheckedHTTPConnection, allow_remote=self.allow_remote)
         return self.do_open(connection, req)
 
 
@@ -177,9 +173,7 @@ class _PeerCheckedHTTPSHandler(urllib.request.HTTPSHandler):
         super().__init__()
 
     def https_open(self, req):  # type: ignore[no-untyped-def]
-        connection = partial(
-            _PeerCheckedHTTPSConnection, allow_remote=self.allow_remote
-        )
+        connection = partial(_PeerCheckedHTTPSConnection, allow_remote=self.allow_remote)
         return self.do_open(
             connection,
             req,
@@ -215,7 +209,11 @@ def replay(
             "ok": False,
             "status": 0,
             "headers": {},
-            "body": reason or "replay is limited to localhost/private hosts (pass allow_remote to override public IPs; metadata stays blocked)",
+            "body": (
+                reason
+                or "replay is limited to localhost/private hosts "
+                "(pass allow_remote to override public IPs; metadata stays blocked)"
+            ),
         }
     headers = {
         k: v
@@ -224,11 +222,7 @@ def replay(
     }
     if extra_headers:
         replaced = {key.lower() for key in extra_headers}
-        headers = {
-            key: value
-            for key, value in headers.items()
-            if key.lower() not in replaced
-        }
+        headers = {key: value for key, value in headers.items() if key.lower() not in replaced}
         headers.update(extra_headers)
     data = record.body.encode("utf-8") if record.body else None
     request = urllib.request.Request(target, data=data, method=record.method, headers=headers)

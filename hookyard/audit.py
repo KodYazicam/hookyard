@@ -15,7 +15,8 @@ import os
 import threading
 import time
 from collections import deque
-from typing import Any, Callable
+from collections.abc import Callable
+from typing import Any
 from urllib.parse import urlparse
 
 logger = logging.getLogger(__name__)
@@ -41,9 +42,7 @@ def resolve_replay_rate_limit(limit: int | None = None) -> int:
         try:
             parsed = int(raw)
         except ValueError as error:
-            raise ValueError(
-                f"{REPLAY_RATE_LIMIT_ENV} must be a positive integer"
-            ) from error
+            raise ValueError(f"{REPLAY_RATE_LIMIT_ENV} must be a positive integer") from error
         return _checked_limit(parsed, REPLAY_RATE_LIMIT_ENV)
     return _checked_limit(limit, "--replay-rate-limit")
 
