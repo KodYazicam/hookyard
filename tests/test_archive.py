@@ -286,3 +286,17 @@ def test_unique_bin_id_keeps_names_short() -> None:
     base = "a" * 64
     existing = {base, base[:62] + "-2"}
     assert archive.unique_bin_id(existing, base) == base[:62] + "-3"
+
+
+def test_export_reports_a_corrupt_data_file(tmp_path, capsys) -> None:
+    path = tmp_path / "store.json"
+    path.write_text("{oops", encoding="utf-8")
+    output = tmp_path / "out.json"
+    assert (
+        cli_main(
+            ["export", "demo", "-o", str(output), "--data-file", str(path)]
+        )
+        == 2
+    )
+    assert "invalid JSON" in capsys.readouterr().err
+    assert not output.exists()

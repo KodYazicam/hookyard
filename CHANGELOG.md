@@ -52,6 +52,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - MCP `list_requests` now forwards `limit` to the inspector instead of relying
   on the default page size.
 - OpenAPI example bodies no longer drop a `$ref` reused by sibling properties.
+- Webhook bodies are read with a streaming cap, so an oversized payload is
+  rejected with `413` before it is buffered, and a rejected capture no longer
+  creates an empty bin.
+- `JsonFileStore` takes its snapshot and writes the temporary file under the
+  same lock, so concurrent writers cannot replace the data file out of order;
+  a failed write removes the temporary file.
+- A data file that exists but is not valid JSON now fails loudly instead of
+  being silently replaced by the next capture; individual invalid records are
+  still skipped.
 
 ### Security
 
