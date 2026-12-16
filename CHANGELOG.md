@@ -54,6 +54,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Replay now runs in a worker thread, so a slow target no longer stalls
+  captures or the rest of the inspector, and response bodies are read with the
+  64 KB cap instead of being buffered in full.
 - Deleting an unknown bin no longer creates an empty bin in the store.
 - WebSocket auth now reuses the HTTP cookie parsing, so quoted cookie values
   work on `/ws` too, and token comparisons are constant time.
