@@ -242,3 +242,12 @@ def test_cli_tail_exits_quietly_on_ctrl_c(monkeypatch: pytest.MonkeyPatch) -> No
 
     monkeypatch.setattr("hookyard.tail.follow", stop)
     assert cli_main(["tail"]) == 0
+
+
+def test_cli_tail_exits_quietly_on_a_closed_pipe(monkeypatch: pytest.MonkeyPatch) -> None:
+    def broken(*_args, **_kwargs):
+        raise BrokenPipeError
+
+    monkeypatch.setattr("hookyard.tail.follow", broken)
+    # A closed reader (hookyard tail | head) is a normal stop, like Ctrl+C.
+    assert cli_main(["tail"]) == 0
