@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The uvicorn access log redacts `?token=` values (`token=[redacted]`), so the
+  `--token` secret no longer appears in the terminal, a log file, or container
+  logs when the UI or API is opened with a token query string.
+  ([#139](https://github.com/KodYazicam/hookyard/issues/139))
+
 - API mutations other than captures no longer rewrite and fsync the data file
   on the event loop. Creating a bin, importing an archive, pinning or
   unpinning, clearing, and deleting a request now run the blocking store call
