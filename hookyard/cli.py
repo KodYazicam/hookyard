@@ -3,6 +3,7 @@ from __future__ import annotations
 import argparse
 import os
 import sys
+from urllib.parse import urlsplit
 
 from .audit import resolve_replay_rate_limit
 from .retention import describe_retention, prune_data_file, resolve_retention
@@ -372,6 +373,23 @@ def main(argv: list[str] | None = None) -> int:
     from .presets import load_presets
     from .store import MemoryStore
 
+    openapi_base_url = args.openapi_base_url or None
+    if openapi_base_url:
+        try:
+            base_parts = urlsplit(openapi_base_url)
+        except ValueError:
+            base_parts = None
+        if (
+            base_parts is None
+            or base_parts.scheme not in {"http", "https"}
+            or not base_parts.netloc
+        ):
+            print(
+                f"error: --openapi-base-url must be an http(s) URL (got {openapi_base_url!r})",
+                file=sys.stderr,
+            )
+            return 2
+
     openapi_spec = None
     if args.openapi:
         try:
@@ -398,7 +416,7 @@ def main(argv: list[str] | None = None) -> int:
             if args.data_file
             else MemoryStore(max_bins=max_bins, max_age_days=max_age_days)
         )
-    except ValueError as error:
+    except (OSError, ValueError) as error:
         print(f"error: {error}", file=sys.stderr)
         return 2
     token = args.token or None
@@ -409,7 +427,7 @@ def main(argv: list[str] | None = None) -> int:
         token=token,
         hmac_header=args.hmac_header,
         openapi_spec=openapi_spec,
-        openapi_base_url=args.openapi_base_url or None,
+        openapi_base_url=openapi_base_url,
         replay_presets=replay_presets,
         replay_rate_limit=replay_rate_limit,
     )
