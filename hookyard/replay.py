@@ -39,15 +39,37 @@ BLOCKED_HOSTS = {
     "kubernetes.default.svc",
 }
 
+# Transition mechanisms that carry an IPv4 address inside an IPv6 one.
+_SIX_TO_FOUR = ipaddress.ip_network("2002::/16")
+_TEREDO = ipaddress.ip_network("2001::/32")
+
+
+def _embedded_ipv4(ip: ipaddress.IPv6Address) -> ipaddress.IPv4Address | None:
+    """Return the IPv4 address a transition address really points at."""
+    if ip in _SIX_TO_FOUR:
+        # 2002:V4:...  -- the IPv4 address follows the 16-bit prefix.
+        return ipaddress.IPv4Address((int(ip) >> 80) & 0xFFFFFFFF)
+    if ip in _TEREDO:
+        # 2001:0:...:CLIENT -- the client address is stored bitwise inverted.
+        return ipaddress.IPv4Address(~int(ip) & 0xFFFFFFFF)
+    return None
+
 
 def _ip_is_blocked(ip: ipaddress.IPv4Address | ipaddress.IPv6Address, allow_remote: bool) -> bool:
-    if ip.is_unspecified or ip.is_multicast or ip.is_reserved or ip.is_link_local:
-        return True
-    if ip.is_loopback:
-        return False
     mapped = getattr(ip, "ipv4_mapped", None)
     if mapped is not None:
         return _ip_is_blocked(mapped, allow_remote)
+    if ip.version == 6:
+        # Check the embedded IPv4 address so cloud metadata stays unreachable
+        # through 6to4 and Teredo, not just through plain IPv4 or mapped IPv6.
+        embedded = _embedded_ipv4(ip)  # type: ignore[arg-type]
+        if embedded is not None:
+            return _ip_is_blocked(embedded, allow_remote)
+    # ::1 is also in ipaddress's reserved range, so loopback must win.
+    if ip.is_loopback:
+        return False
+    if ip.is_unspecified or ip.is_multicast or ip.is_reserved or ip.is_link_local:
+        return True
     if ip.is_private:
         return False
     return not allow_remote
