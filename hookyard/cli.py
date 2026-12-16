@@ -18,7 +18,7 @@ def build_parser() -> argparse.ArgumentParser:
         prog="hookyard",
         description="Local webhook inspector. Catch, inspect, verify, replay.",
         epilog=(
-            "Commands: hookyard mcp, export, import, share, prune, pin. "
+            "Commands: hookyard mcp, export, import, share, tail, prune, pin. "
             'MCP server: hookyard mcp (install with: pip install "hookyard[mcp]")'
         ),
     )
@@ -269,6 +269,63 @@ def _share_command(argv: list[str]) -> int:
     return 0
 
 
+def _tail_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="hookyard tail",
+        description="Follow a running inspector and print new requests.",
+    )
+    parser.add_argument("bin", nargs="?", default="demo", help="bin id to follow (default: demo)")
+    parser.add_argument(
+        "--url",
+        default=os.environ.get("HOOKYARD_URL", "http://127.0.0.1:4242"),
+        help="inspector base URL (or HOOKYARD_URL)",
+    )
+    parser.add_argument(
+        "--token",
+        default=os.environ.get("HOOKYARD_TOKEN", ""),
+        help="bearer token when the inspector uses --token (or HOOKYARD_TOKEN)",
+    )
+    parser.add_argument(
+        "--interval",
+        type=float,
+        default=1.0,
+        help="poll interval in seconds (default: 1.0, minimum: 0.1)",
+    )
+    parser.add_argument(
+        "--once",
+        action="store_true",
+        help="print requests that arrive in one poll, then exit",
+    )
+    parser.add_argument("--body", action="store_true", help="include request bodies")
+    parser.add_argument(
+        "--json",
+        action="store_true",
+        help="print one JSON object per request instead of a summary line",
+    )
+    return parser
+
+
+def _tail_command(argv: list[str]) -> int:
+    args = _tail_parser().parse_args(argv)
+    from .tail import TailError, follow
+
+    try:
+        return follow(
+            args.bin,
+            url=args.url,
+            token=args.token,
+            interval=args.interval,
+            once=args.once,
+            include_body=args.body,
+            as_json=args.json,
+        )
+    except TailError as error:
+        print(f"error: {error}", file=sys.stderr)
+        return 1
+    except KeyboardInterrupt:
+        return 0
+
+
 def _prune_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="hookyard prune",
@@ -398,6 +455,8 @@ def main(argv: list[str] | None = None) -> int:
         return _archive_command(raw[0], raw[1:])
     if raw and raw[0] == "share":
         return _share_command(raw[1:])
+    if raw and raw[0] == "tail":
+        return _tail_command(raw[1:])
     if raw and raw[0] == "prune":
         return _prune_command(raw[1:])
     if raw and raw[0] == "pin":
