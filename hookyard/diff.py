@@ -23,7 +23,7 @@ def diff_requests(left: RequestRecord, right: RequestRecord) -> dict[str, Any]:
     if headers:
         changes["headers"] = headers
     if left.body != right.body:
-        changes["body"] = _body_diff(left.body, right.body)
+        changes["body"] = _body_diff(left.body, right.body, left.size, right.size)
 
     return {
         "left": _summary(left),
@@ -63,7 +63,7 @@ def _diff_headers(left: dict[str, str], right: dict[str, str]) -> dict[str, Any]
     return result
 
 
-def _body_diff(left: str, right: str) -> dict[str, Any]:
+def _body_diff(left: str, right: str, left_size: int, right_size: int) -> dict[str, Any]:
     left_text, left_format = _pretty(left)
     right_text, right_format = _pretty(right)
     if left_text == right_text and left != right:
@@ -79,8 +79,10 @@ def _body_diff(left: str, right: str) -> dict[str, Any]:
         )
     )
     return {
-        "left_size": len(left.encode("utf-8")),
-        "right_size": len(right.encode("utf-8")),
+        # Use the sizes captured with the request: re-encoding can fail for
+        # text with lone surrogates (a hand-edited data file or archive).
+        "left_size": left_size,
+        "right_size": right_size,
         "left_format": left_format,
         "right_format": right_format,
         "unified": unified,
