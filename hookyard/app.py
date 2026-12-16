@@ -401,6 +401,8 @@ def create_app(
             body=body.decode("utf-8", errors="replace"),
             remote=request.client.host if request.client else "",
             signatures=signatures,
+            # The received byte count, not the length of the replacement text.
+            size=len(body),
         )
         store.add(record)
         await hub.broadcast({"type": "request", "record": record.to_dict()})
