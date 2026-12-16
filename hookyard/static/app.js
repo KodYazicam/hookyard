@@ -473,6 +473,67 @@ document.getElementById("clear").onclick = async () => {
   }
 };
 
+document.getElementById("export").onclick = async () => {
+  const bin = binId();
+  try {
+    const res = await fetch(`/api/bins/${encodeURIComponent(bin)}/export`, {
+      headers: authHeaders(),
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data = await res.json();
+    const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `${bin}.json`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    // Give the browser a moment to start the download before dropping the blob.
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  } catch (error) {
+    emptyEl.hidden = false;
+    emptyEl.textContent = `Cannot export this bin: ${error.message}`;
+  }
+};
+
+const importFileEl = document.getElementById("import-file");
+document.getElementById("import").onclick = () => importFileEl.click();
+importFileEl.onchange = async () => {
+  const file = importFileEl.files[0];
+  importFileEl.value = "";
+  if (!file) return;
+  let archiveDocument;
+  try {
+    archiveDocument = JSON.parse(await file.text());
+  } catch (error) {
+    emptyEl.hidden = false;
+    emptyEl.textContent = `Cannot read this archive: ${error.message}`;
+    return;
+  }
+  const send = (rename) =>
+    fetch(`/api/bins/import?rename=${rename}`, {
+      method: "POST",
+      headers: { "content-type": "application/json", ...authHeaders() },
+      body: JSON.stringify(archiveDocument),
+    });
+  try {
+    let res = await send(false);
+    let data = await res.json();
+    if (!res.ok && String(data.error || "").includes("already exists")) {
+      if (!window.confirm(`${data.error}\n\nImport it under a new name?`)) return;
+      res = await send(true);
+      data = await res.json();
+    }
+    if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+    binEl.value = data.bin;
+    await loadBin();
+  } catch (error) {
+    emptyEl.hidden = false;
+    emptyEl.textContent = `Cannot import this archive: ${error.message}`;
+  }
+};
+
 searchEl.addEventListener("input", () => {
   clearTimeout(searchTimer);
   searchTimer = setTimeout(() => {
