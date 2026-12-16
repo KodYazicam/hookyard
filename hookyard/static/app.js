@@ -6,6 +6,10 @@ const searchEl = document.getElementById("search");
 const methodEl = document.getElementById("method");
 const emptyEl = document.getElementById("empty");
 const pinEl = document.getElementById("pin");
+const feedEl = document.getElementById("feed");
+
+const LIST_PAGE = 100;
+const LIST_MAX = 500;
 
 let selectedId = null;
 let selectedPreset = null;
@@ -14,6 +18,8 @@ let pinnedBins = new Set();
 let currentItems = [];
 let searchTimer = 0;
 let loadSeq = 0;
+let detailSeq = 0;
+let listLimit = LIST_PAGE;
 let currentBin = null;
 
 function binId() {
@@ -36,6 +42,23 @@ function wsUrl() {
 
 function refreshUrl() {
   urlEl.textContent = `${location.origin}/b/${binId()}`;
+}
+
+function formatTime(seconds) {
+  const date = new Date(seconds * 1000);
+  const now = new Date();
+  if (date.toDateString() === now.toDateString()) {
+    return date.toLocaleTimeString();
+  }
+  const options = { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" };
+  if (date.getFullYear() !== now.getFullYear()) options.year = "numeric";
+  return date.toLocaleString([], options);
+}
+
+function setFeed(state, label) {
+  if (!feedEl) return;
+  feedEl.className = `feed ${state}`.trim();
+  feedEl.textContent = label;
 }
 
 function updatePinButton() {
@@ -69,6 +92,8 @@ async function loadPins() {
 }
 
 function resetDetail() {
+  // Any detail fetch still in flight belongs to the old selection.
+  detailSeq += 1;
   selectedId = null;
   selectedPreset = null;
   detailEl.innerHTML = '<p class="empty">Waiting for webhooks…</p>';
@@ -79,6 +104,7 @@ function filterQuery() {
   const q = searchEl.value.trim();
   if (q) params.set("q", q);
   if (methodEl.value) params.set("method", methodEl.value);
+  params.set("limit", String(listLimit));
   // The list only renders metadata; do not transfer payload bodies.
   params.set("include_body", "false");
   return `?${params.toString()}`;
@@ -91,6 +117,7 @@ async function loadBin() {
     // The detail pane, replay target, and diff picker all belong to the
     // previously selected request; never carry them into another bin.
     currentBin = bin;
+    listLimit = LIST_PAGE;
     resetDetail();
     updatePinButton();
   }
@@ -133,7 +160,7 @@ function renderList(items) {
     );
     const meta = document.createElement("div");
     meta.className = "meta";
-    meta.textContent = new Date(item.created_at * 1000).toLocaleTimeString();
+    meta.textContent = formatTime(item.created_at);
     li.append(method, path, meta);
     if (item.id === selectedId) li.classList.add("active");
     li.onclick = () => {
@@ -143,6 +170,20 @@ function renderList(items) {
     };
     listEl.appendChild(li);
   }
+  if (items.length >= listLimit && listLimit < LIST_MAX) {
+    const more = document.createElement("li");
+    more.className = "more";
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "ghost";
+    button.textContent = `Load ${Math.min(LIST_PAGE, LIST_MAX - listLimit)} more`;
+    button.onclick = () => {
+      listLimit = Math.min(listLimit + LIST_PAGE, LIST_MAX);
+      loadBin();
+    };
+    more.appendChild(button);
+    listEl.appendChild(more);
+  }
   const filtering = Boolean(searchEl.value.trim() || methodEl.value);
   emptyEl.hidden = items.length > 0;
   emptyEl.textContent = filtering
@@ -151,6 +192,7 @@ function renderList(items) {
 }
 
 async function show(id) {
+  const seq = ++detailSeq;
   selectedId = id;
   selectedPreset = null;
   let item;
@@ -162,6 +204,7 @@ async function show(id) {
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     item = await res.json();
   } catch (error) {
+    if (seq !== detailSeq) return;
     detailEl.replaceChildren();
     const message = document.createElement("p");
     message.className = "error";
@@ -169,6 +212,8 @@ async function show(id) {
     detailEl.appendChild(message);
     return;
   }
+  // The bin or the selection changed while the fetch was in flight.
+  if (seq !== detailSeq) return;
   const sigs = Object.entries(item.signatures || {})
     .map(([k, v]) => `<span class="sig ${v ? "ok" : "bad"}">${escapeHtml(k)}: ${v ? "valid" : "invalid"}</span>`)
     .join("");
@@ -301,7 +346,7 @@ function renderDiffOptions(id) {
     if (item.id === id) continue;
     const option = document.createElement("option");
     option.value = item.id;
-    option.textContent = `${item.method} ${item.path} · ${new Date(item.created_at * 1000).toLocaleTimeString()}`;
+    option.textContent = `${item.method} ${item.path} · ${formatTime(item.created_at)}`;
     select.appendChild(option);
   }
   button.disabled = select.options.length === 0;
@@ -387,6 +432,9 @@ pinEl.onclick = async () => {
 };
 binEl.addEventListener("input", updatePinButton);
 document.getElementById("clear").onclick = async () => {
+  if (!window.confirm(`Clear every request in bin "${binId()}"? This cannot be undone.`)) {
+    return;
+  }
   try {
     const res = await fetch(`/api/bins/${encodeURIComponent(binId())}`, {
       method: "DELETE",
@@ -403,9 +451,15 @@ document.getElementById("clear").onclick = async () => {
 
 searchEl.addEventListener("input", () => {
   clearTimeout(searchTimer);
-  searchTimer = setTimeout(loadBin, 200);
+  searchTimer = setTimeout(() => {
+    listLimit = LIST_PAGE;
+    loadBin();
+  }, 200);
 });
-methodEl.addEventListener("change", loadBin);
+methodEl.addEventListener("change", () => {
+  listLimit = LIST_PAGE;
+  loadBin();
+});
 
 let ws = null;
 let reconnectDelay = 1000;
@@ -414,9 +468,11 @@ let connectedBefore = false;
 
 function connectFeed() {
   clearTimeout(reconnectTimer);
+  setFeed("", "connecting…");
   ws = new WebSocket(wsUrl());
   ws.onopen = () => {
     reconnectDelay = 1000;
+    setFeed("live", "live");
     // Catch up on requests that arrived while the feed was down.
     if (connectedBefore) loadBin();
     connectedBefore = true;
@@ -430,7 +486,13 @@ function connectFeed() {
     }
     if (msg.type === "request" && msg.record && msg.record.bin_id === binId()) loadBin();
   };
-  ws.onclose = () => {
+  ws.onclose = (event) => {
+    if (event.code === 1008) {
+      // Policy rejection: a missing or wrong token cannot fix itself.
+      setFeed("down", "feed rejected (check token)");
+      return;
+    }
+    setFeed("down", "reconnecting…");
     reconnectTimer = setTimeout(connectFeed, reconnectDelay);
     reconnectDelay = Math.min(reconnectDelay * 2, 15000);
   };
