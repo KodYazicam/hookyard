@@ -515,10 +515,24 @@ hookyard --host 127.0.0.1 --port 4242 \
 export <bin> -o PATH     write a portable archive of one bin (needs --data-file)
 share <bin> -o PATH      write a static HTML snapshot (needs --data-file;
                          --include-sensitive keeps credential headers, --limit N)
+tail [bin]               follow a running inspector (no data file needed)
 import PATH [--rename]   import an archive (needs --data-file)
 prune [--dry-run]        apply retention to a data file (needs --data-file)
 pin <bin> [--unpin]      protect a bin from retention (needs --data-file)
 ```
+
+`hookyard tail` follows a running inspector from the terminal by polling the
+same token-protected API (the base install needs no WebSocket client):
+
+```bash
+hookyard tail demo --url http://127.0.0.1:4242 --token "$HOOKYARD_TOKEN"
+hookyard tail demo --once --json --body > events.jsonl
+```
+
+It prints only requests that arrive after it starts, oldest first. `--interval`
+sets the poll interval (minimum 0.1 s), `--once` prints one poll and exits,
+`--body` includes payloads, and `--json` prints one JSON object per line.
+`--url` and `--token` also read `HOOKYARD_URL` and `HOOKYARD_TOKEN`.
 
 ## kodyaz umbrella CLI
 

@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `hookyard tail [bin]` follows a running inspector from the terminal by
+  polling the token-protected API, with `--interval`, `--once`, `--body`, and
+  `--json` output. It needs no data file and no WebSocket client.
+
 ### Fixed
 
 - A persisting store no longer holds the store lock across the whole-file
