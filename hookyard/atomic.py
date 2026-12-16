@@ -40,7 +40,13 @@ def write_text_atomic(
     )
     temporary = Path(temporary_name)
     try:
-        with os.fdopen(descriptor, "w", encoding=encoding, newline="") as handle:
+        try:
+            handle = os.fdopen(descriptor, "w", encoding=encoding, newline="")
+        except BaseException:
+            with contextlib.suppress(OSError):
+                os.close(descriptor)
+            raise
+        with handle:
             handle.write(text)
             handle.flush()
             os.fsync(handle.fileno())
@@ -63,4 +69,7 @@ def _fsync_directory(directory: Path) -> None:
     except OSError:
         pass
     finally:
-        os.close(descriptor)
+        # A close error must not turn an already-completed replace into a
+        # reported failure.
+        with contextlib.suppress(OSError):
+            os.close(descriptor)
