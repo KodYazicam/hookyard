@@ -44,6 +44,17 @@ class JsonFileStore(MemoryStore):
                 f"cannot load data file {self.path}: expected an object "
                 "with a 'bins' object"
             )
+        pinned = raw.get("pinned", [])
+        if not isinstance(pinned, list):
+            raise ValueError(
+                f"cannot load data file {self.path}: 'pinned' must be a list"
+            )
+        for item in pinned:
+            if not isinstance(item, str):
+                raise ValueError(
+                    f"cannot load data file {self.path}: "
+                    "'pinned' entries must be strings"
+                )
         with self._lock:
             loaded: dict[str, list[RequestRecord]] = {}
             for bin_id, records in bins.items():
@@ -57,6 +68,9 @@ class JsonFileStore(MemoryStore):
                         continue
                 loaded[str(bin_id)] = bucket[: self.limit]
             self._bins = loaded
+            # A pin for a bin that no longer exists protects nothing; drop it
+            # instead of resurrecting it if the same name is created later.
+            self._pinned = {item for item in pinned if item in loaded}
 
     def _save(self) -> None:
         # Hold the store lock across snapshot + write so concurrent writers
@@ -66,7 +80,8 @@ class JsonFileStore(MemoryStore):
                 "bins": {
                     bin_id: [record.to_dict() for record in records]
                     for bin_id, records in self._bins.items()
-                }
+                },
+                "pinned": sorted(self._pinned),
             }
             tmp = self.path.with_suffix(self.path.suffix + ".tmp")
             try:
@@ -94,6 +109,18 @@ class JsonFileStore(MemoryStore):
         result = super().add(record)
         self._save()
         return result
+
+    def pin(self, bin_id: str) -> bool:
+        changed = super().pin(bin_id)
+        if changed:
+            self._save()
+        return changed
+
+    def unpin(self, bin_id: str) -> bool:
+        changed = super().unpin(bin_id)
+        if changed:
+            self._save()
+        return changed
 
     def clear(self, bin_id: str) -> int:
         n = super().clear(bin_id)

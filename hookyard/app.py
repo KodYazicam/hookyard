@@ -141,7 +141,7 @@ def create_app(
 
     @app.get("/api/bins")
     async def list_bins() -> dict[str, list[str]]:
-        return {"bins": store.bins()}
+        return {"bins": store.bins(), "pinned": store.pinned_bins()}
 
     @app.get("/api/presets")
     async def list_presets() -> dict[str, list[dict[str, str | None]]]:
@@ -199,6 +199,22 @@ def create_app(
         if not left_record or not right_record:
             return JSONResponse({"error": "not found"}, status_code=404)
         return {"bin": bin_id, **diff_requests(left_record, right_record)}
+
+    @app.put("/api/bins/{bin_id}/pin")
+    async def set_bin_pin(
+        bin_id: str,
+        payload: dict[str, Any] | None = Body(default=None),
+    ) -> Response:
+        pinned = (payload or {}).get("pinned", True)
+        if not isinstance(pinned, bool):
+            return JSONResponse({"error": "pinned must be a boolean"}, status_code=400)
+        if bin_id not in store.bins():
+            return JSONResponse({"error": "not found"}, status_code=404)
+        if pinned:
+            store.pin(bin_id)
+        else:
+            store.unpin(bin_id)
+        return {"bin": bin_id, "pinned": store.is_pinned(bin_id)}
 
     @app.get("/api/bins/{bin_id}/{request_id}")
     async def get_request(bin_id: str, request_id: str) -> Response:
