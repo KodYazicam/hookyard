@@ -7,7 +7,7 @@ import pytest
 from hookyard import archive
 from hookyard.cli import main as cli_main
 from hookyard.persist import JsonFileStore
-from hookyard.store import new_record
+from hookyard.store import MemoryStore, new_record
 
 
 def _record(
@@ -282,6 +282,14 @@ def test_archive_commands_report_data_file_errors(tmp_path, capsys) -> None:
     assert cli_main(["import", str(archive_path), "--data-file", str(tmp_path)]) == 2
     assert "error:" in capsys.readouterr().err
     assert not output.exists()
+
+
+def test_import_refuses_an_archive_larger_than_the_store_limit() -> None:
+    store = MemoryStore(limit=2)
+    records = [_record("big", body=str(index)) for index in range(3)]
+    with pytest.raises(archive.ArchiveError, match="more than the store keeps"):
+        archive.import_archive(store, archive.Archive(bin_id="big", records=records))
+    assert store.bins() == []
 
 
 def test_unique_bin_id_keeps_names_short() -> None:
