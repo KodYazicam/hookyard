@@ -27,6 +27,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and accepts an explicit size, and `MemoryStore.import_bin` refuses more
   records than the per-bin limit instead of silently truncating.
 
+### Security
+
+- Replay blocks well-known cloud metadata addresses in every mode, including
+  the IPv6 IMDS endpoints `fd00:ec2::254` (AWS) and `fd20:ce::254` (GCP),
+  Alibaba's `100.100.100.200`, Azure's `168.63.129.16`, and Oracle's
+  `192.0.0.192`; several live in ULA, shared, or public space that replay may
+  otherwise reach.
+- IPv6 addresses carrying an IPv4 address through ISATAP (`…:0:5efe:V4`) or
+  the NAT64 well-known prefix (`64:ff9b::/96`) are classified by the address
+  they really reach, so metadata stays blocked through those aliases too.
+  `64:ff9b:1::/48` is deliberately not parsed (RFC 8215).
+
 ## [1.1.0] - 2026-12-16
 
 ### Added

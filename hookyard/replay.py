@@ -40,9 +40,23 @@ BLOCKED_HOSTS = {
     "kubernetes.default.svc",
 }
 
+# Well-known cloud metadata addresses that live outside link-local space.
+# They are blocked in every mode: some are ULA or shared address space that
+# replay otherwise allows so it can reach local services.
+METADATA_ADDRESSES = {
+    ipaddress.ip_address("169.254.169.254"),  # AWS, Azure, GCP, OpenStack, ...
+    ipaddress.ip_address("fd00:ec2::254"),  # AWS IMDS over IPv6
+    ipaddress.ip_address("fd20:ce::254"),  # GCP metadata over IPv6
+    ipaddress.ip_address("100.100.100.200"),  # Alibaba Cloud
+    ipaddress.ip_address("168.63.129.16"),  # Azure wireserver
+    ipaddress.ip_address("192.0.0.192"),  # Oracle Cloud
+}
+
 # Transition mechanisms that carry an IPv4 address inside an IPv6 one.
 _SIX_TO_FOUR = ipaddress.ip_network("2002::/16")
 _TEREDO = ipaddress.ip_network("2001::/32")
+_NAT64_WKP = ipaddress.ip_network("64:ff9b::/96")
+_ISATAP_MARKER = 0x5EFE
 
 
 def _embedded_ipv4(ip: ipaddress.IPv6Address) -> ipaddress.IPv4Address | None:
@@ -53,6 +67,14 @@ def _embedded_ipv4(ip: ipaddress.IPv6Address) -> ipaddress.IPv4Address | None:
     if ip in _TEREDO:
         # 2001:0:...:CLIENT -- the client address is stored bitwise inverted.
         return ipaddress.IPv4Address(~int(ip) & 0xFFFFFFFF)
+    if ip in _NAT64_WKP:
+        # 64:ff9b::V4 -- the well-known NAT64 prefix is a /96.
+        return ipaddress.IPv4Address(int(ip) & 0xFFFFFFFF)
+    # ISATAP: the interface id is 0000:5efe:V4 (the u bit may also be set).
+    # 64:ff9b:1::/48 is deliberately not parsed: RFC 8215 reserves it for
+    # local use without promising an embedded IPv4 layout.
+    if (int(ip) >> 32) & 0xFFFF == _ISATAP_MARKER:
+        return ipaddress.IPv4Address(int(ip) & 0xFFFFFFFF)
     return None
 
 
@@ -62,10 +84,13 @@ def _ip_is_blocked(ip: ipaddress.IPv4Address | ipaddress.IPv6Address, allow_remo
         return _ip_is_blocked(mapped, allow_remote)
     if ip.version == 6:
         # Check the embedded IPv4 address so cloud metadata stays unreachable
-        # through 6to4 and Teredo, not just through plain IPv4 or mapped IPv6.
+        # through 6to4, Teredo, NAT64, and ISATAP, not just through plain IPv4
+        # or mapped IPv6.
         embedded = _embedded_ipv4(ip)  # type: ignore[arg-type]
         if embedded is not None:
             return _ip_is_blocked(embedded, allow_remote)
+    if ip in METADATA_ADDRESSES:
+        return True
     # ::1 is also in ipaddress's reserved range, so loopback must win.
     if ip.is_loopback:
         return False
