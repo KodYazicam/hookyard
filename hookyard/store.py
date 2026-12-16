@@ -156,25 +156,28 @@ class MemoryStore:
         needle = q.casefold() if q else ""
         method_filter = method.upper() if method else ""
         with self._lock:
-            items = self._bins.get(bin_id, [])
-            if not needle and not method_filter:
-                return list(items)[:limit]
-            found: list[RequestRecord] = []
-            for item in items:
-                if method_filter and item.method.upper() != method_filter:
-                    continue
-                if needle and not _matches(item, needle):
-                    continue
-                found.append(item)
-                if len(found) >= limit:
-                    break
-            return found
+            # Snapshot under the lock, then scan outside it: searching a bin
+            # full of large bodies must not block captures on the same store.
+            items = list(self._bins.get(bin_id, []))
+        if not needle and not method_filter:
+            return items[:limit]
+        found: list[RequestRecord] = []
+        for item in items:
+            if method_filter and item.method.upper() != method_filter:
+                continue
+            if needle and not _matches(item, needle):
+                continue
+            found.append(item)
+            if len(found) >= limit:
+                break
+        return found
 
     def get(self, bin_id: str, request_id: str) -> RequestRecord | None:
         with self._lock:
-            for item in self._bins.get(bin_id, []):
-                if item.id == request_id:
-                    return item
+            items = list(self._bins.get(bin_id, []))
+        for item in items:
+            if item.id == request_id:
+                return item
         return None
 
     def clear(self, bin_id: str) -> int:
