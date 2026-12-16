@@ -199,6 +199,31 @@ def test_schema_examples_handle_all_of_one_of_and_cycles() -> None:
     assert _example_from_schema({"$ref": "#/components/schemas/Cycle"}, doc) is None
 
 
+def test_schema_examples_reuse_a_ref_for_sibling_properties() -> None:
+    doc = spec()
+    doc["components"]["schemas"]["Address"] = {
+        "type": "object",
+        "properties": {"city": {"type": "string"}},
+    }
+    schema = {
+        "type": "object",
+        "properties": {
+            "home": {"$ref": "#/components/schemas/Address"},
+            "work": {"$ref": "#/components/schemas/Address"},
+            "tags": {
+                "type": "array",
+                "items": {"$ref": "#/components/schemas/Address"},
+            },
+        },
+    }
+
+    assert _example_from_schema(schema, doc) == {
+        "home": {"city": "string"},
+        "work": {"city": "string"},
+        "tags": [{"city": "string"}],
+    }
+
+
 def test_match_operation_literal_templated_and_method() -> None:
     found = operations(spec())
     assert match_operation(found, "post", "/webhooks/stripe").operation_id == (

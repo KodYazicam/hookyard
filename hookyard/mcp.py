@@ -180,13 +180,12 @@ def list_requests(
     """
     limit = max(1, min(int(limit), 500))
     path = f"/api/bins/{quote(bin_id, safe='')}"
-    filters: list[str] = []
+    filters: list[str] = [f"limit={limit}"]
     if q:
         filters.append(f"q={quote(str(q), safe='')}")
     if method:
         filters.append(f"method={quote(str(method), safe='')}")
-    if filters:
-        path += "?" + "&".join(filters)
+    path += "?" + "&".join(filters)
     payload = _get(path)
     requests = payload.get("requests", [])
     if not isinstance(requests, list):
