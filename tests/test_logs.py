@@ -1,0 +1,82 @@
+from __future__ import annotations
+
+import logging
+
+import pytest
+
+from hookyard.logs import (
+    RedactTokenFilter,
+    install_access_log_redaction,
+    redact_token,
+)
+
+
+@pytest.mark.parametrize(
+    "value, expected",
+    [
+        ("GET /?token=secret HTTP/1.1", "GET /?token=[redacted] HTTP/1.1"),
+        ("/ws?token=a%20b&x=1", "/ws?token=[redacted]&x=1"),
+        ("/?TOKEN=secret", "/?TOKEN=[redacted]"),
+        ("/?token=one&token=two", "/?token=[redacted]&token=[redacted]"),
+        # Longer parameter names are not the token parameter.
+        ("mytoken=keep access_token=keep", "mytoken=keep access_token=keep"),
+        ("no query here", "no query here"),
+    ],
+)
+def test_redact_token(value: str, expected: str) -> None:
+    assert redact_token(value) == expected
+
+
+def _record(msg: str, args: object) -> logging.LogRecord:
+    return logging.LogRecord(
+        "uvicorn.access",
+        logging.INFO,
+        __file__,
+        1,
+        msg,
+        args,
+        None,  # type: ignore[arg-type]
+    )
+
+
+def test_filter_redacts_http_access_log() -> None:
+    record = _record(
+        '%s - "%s %s HTTP/%s" %d',
+        ("127.0.0.1:1", "GET", "/?token=secret", "1.1", 200),
+    )
+    assert RedactTokenFilter().filter(record)
+    message = record.getMessage()
+    assert "secret" not in message
+    assert "token=[redacted]" in message
+
+
+def test_filter_redacts_websocket_access_log() -> None:
+    record = _record(
+        '%s - "WebSocket %s" %d',
+        ("127.0.0.1:1", "/ws?token=secret&x=1", 403),
+    )
+    assert RedactTokenFilter().filter(record)
+    message = record.getMessage()
+    assert "secret" not in message
+    assert "token=[redacted]&x=1" in message
+
+
+def test_filter_redacts_mapping_arguments_and_the_message() -> None:
+    # LogRecord unwraps a one-item tuple holding the mapping.
+    record = _record("%(path)s token=secret", ({"path": "/?token=secret"},))
+    assert RedactTokenFilter().filter(record)
+    message = record.getMessage()
+    assert "secret" not in message
+    assert message == "/?token=[redacted] token=[redacted]"
+
+
+def test_install_is_idempotent() -> None:
+    logger = logging.getLogger("hookyard.test.access")
+    logger.filters.clear()
+    try:
+        install_access_log_redaction(logger)
+        install_access_log_redaction(logger)
+        assert len(logger.filters) == 1
+        assert isinstance(logger.filters[0], RedactTokenFilter)
+    finally:
+        logger.filters.clear()

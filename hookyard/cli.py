@@ -7,6 +7,7 @@ import sys
 from urllib.parse import urlsplit
 
 from .audit import resolve_replay_rate_limit
+from .logs import install_access_log_redaction
 from .retention import describe_retention, prune_data_file, resolve_retention
 
 # RFC 9110 field-name: an HTTP token.
@@ -671,6 +672,9 @@ def main(argv: list[str] | None = None) -> int:
                 file=sys.stderr,
             )
     print("built by  KodYazicam  https://github.com/KodYazicam/hookyard")
+    # The UI authenticates with ?token=..., which uvicorn would print verbatim
+    # in the access log. Redact it before the server starts.
+    install_access_log_redaction()
     uvicorn.run(app, host=args.host, port=args.port, log_level="info")
     return 0
 
