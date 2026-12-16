@@ -4,7 +4,10 @@ import os
 
 import pytest
 
+from hookyard import archive
 from hookyard.atomic import write_text_atomic
+from hookyard.persist import JsonFileStore
+from hookyard.store import new_record
 
 
 def _mode(path) -> int:  # type: ignore[no-untyped-def]
@@ -51,3 +54,24 @@ def test_write_text_atomic_cleans_up_when_the_replace_fails(tmp_path, monkeypatc
         write_text_atomic(path, "new")
     assert path.read_text(encoding="utf-8") == "old"
     assert sorted(item.name for item in tmp_path.iterdir()) == ["document.json"]
+
+
+def test_data_file_is_private(tmp_path) -> None:
+    path = tmp_path / "hookyard.json"
+    previous = os.umask(0o022)
+    try:
+        store = JsonFileStore(path)
+        store.add(new_record("demo", "POST", "/", "", {}, "{}", "127.0.0.1"))
+    finally:
+        os.umask(previous)
+    assert _mode(path) == 0o600
+
+
+def test_archive_is_private(tmp_path) -> None:
+    path = tmp_path / "demo.json"
+    previous = os.umask(0o022)
+    try:
+        archive.write_archive(path, "demo", [])
+    finally:
+        os.umask(previous)
+    assert _mode(path) == 0o600

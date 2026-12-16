@@ -8,6 +8,7 @@ hookyard is a **local** webhook inspector. The catch URL `/b/{bin}` is intention
 - Replay: loopback + RFC1918 only, after **DNS resolution**. `172.16/12` is private; `172.32/8` is not. Link-local and cloud metadata IPs stay blocked even with `--allow-remote-replay`. Every redirect target is re-validated with the same checks before it is followed.
 - Discord Interactions PING (`type: 1`) is ACKed only when a Discord public key is configured **and** Ed25519 verifies.
 - `hookyard mcp` is stdio-only and refuses non-loopback `HOOKYARD_URL` values. It is read-only by default and redacts `Authorization`, `Cookie`, and API-key headers. `replay_request` is registered only when `HOOKYARD_MCP_ALLOW_REPLAY=1`; it still goes through the replay SSRF checks.
+- Files: the data file and exported archives are created owner-only (`0600`) through a unique temporary file and an atomic replace, regardless of the process umask. They still contain captured secrets, so keep the directory private too.
 
 ## Dangerous combinations
 
