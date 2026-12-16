@@ -5,7 +5,7 @@ import os
 import pytest
 
 from hookyard import archive
-from hookyard.atomic import write_text_atomic
+from hookyard.atomic import _fsync_directory, write_text_atomic
 from hookyard.persist import JsonFileStore
 from hookyard.store import new_record
 
@@ -54,6 +54,40 @@ def test_write_text_atomic_cleans_up_when_the_replace_fails(tmp_path, monkeypatc
         write_text_atomic(path, "new")
     assert path.read_text(encoding="utf-8") == "old"
     assert sorted(item.name for item in tmp_path.iterdir()) == ["document.json"]
+
+
+def test_fsync_directory_ignores_a_close_error(tmp_path, monkeypatch) -> None:
+    closed: list[int] = []
+    real_close = os.close
+
+    def fail_close(fd: int) -> None:
+        closed.append(fd)
+        raise OSError("close failed")
+
+    monkeypatch.setattr("hookyard.atomic.os.close", fail_close)
+    _fsync_directory(tmp_path)  # must not raise
+    for fd in closed:
+        real_close(fd)
+
+
+def test_write_text_atomic_closes_the_descriptor_when_fdopen_fails(tmp_path, monkeypatch) -> None:
+    closed: list[int] = []
+    real_close = os.close
+
+    def fail_fdopen(*_args, **_kwargs):  # type: ignore[no-untyped-def]
+        raise RuntimeError("no fdopen")
+
+    monkeypatch.setattr("hookyard.atomic.os.fdopen", fail_fdopen)
+    monkeypatch.setattr(
+        "hookyard.atomic.os.close",
+        lambda fd: (closed.append(fd), real_close(fd))[0],
+    )
+    with pytest.raises(RuntimeError):
+        write_text_atomic(tmp_path / "document.json", "data")
+    assert len(closed) == 1
+    with pytest.raises(OSError):
+        os.fstat(closed[0])
+    assert list(tmp_path.iterdir()) == []
 
 
 def test_data_file_is_private(tmp_path) -> None:
