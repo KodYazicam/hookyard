@@ -1,11 +1,13 @@
 from __future__ import annotations
 
+import http.client
 import ipaddress
 import json
 import logging
 import socket
 import urllib.error
 import urllib.request
+from functools import partial
 from typing import Any
 from urllib.parse import urlparse
 
@@ -104,6 +106,96 @@ class _SafeRedirectHandler(urllib.request.HTTPRedirectHandler):
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
+def _check_connected_peer(sock: socket.socket | None, allow_remote: bool) -> None:
+    """Validate the address we actually connected to.
+
+    ``host_allowed`` checks the addresses a name resolves to, but the name is
+    resolved again when the connection is made (DNS rebinding). Checking the
+    peer of the live socket closes that gap.
+    """
+    if sock is None:
+        raise OSError("no connected socket to verify")
+    try:
+        peer = str(sock.getpeername()[0]).split("%", 1)[0]
+        ip = ipaddress.ip_address(peer)
+    except (OSError, ValueError) as error:
+        raise OSError("cannot verify the connected peer address") from error
+    if _ip_is_blocked(ip, allow_remote):
+        raise OSError(f"connected peer {ip} is blocked")
+
+
+class _PeerCheckedHTTPConnection(http.client.HTTPConnection):
+    def __init__(self, *args: Any, allow_remote: bool = False, **kwargs: Any) -> None:
+        self.allow_remote = allow_remote
+        super().__init__(*args, **kwargs)
+
+    def connect(self) -> None:
+        super().connect()
+        try:
+            _check_connected_peer(self.sock, self.allow_remote)
+        except OSError:
+            self.close()
+            raise
+
+
+class _PeerCheckedHTTPSConnection(http.client.HTTPSConnection):
+    def __init__(self, *args: Any, allow_remote: bool = False, **kwargs: Any) -> None:
+        self.allow_remote = allow_remote
+        super().__init__(*args, **kwargs)
+
+    def connect(self) -> None:
+        # Check the TCP peer before the TLS handshake sends anything.
+        http.client.HTTPConnection.connect(self)
+        try:
+            _check_connected_peer(self.sock, self.allow_remote)
+        except OSError:
+            self.close()
+            raise
+        server_hostname = self._tunnel_host or self.host
+        self.sock = self._context.wrap_socket(
+            self.sock, server_hostname=server_hostname
+        )
+
+
+class _PeerCheckedHTTPHandler(urllib.request.HTTPHandler):
+    def __init__(self, allow_remote: bool) -> None:
+        self.allow_remote = allow_remote
+        super().__init__()
+
+    def http_open(self, req):  # type: ignore[no-untyped-def]
+        connection = partial(
+            _PeerCheckedHTTPConnection, allow_remote=self.allow_remote
+        )
+        return self.do_open(connection, req)
+
+
+class _PeerCheckedHTTPSHandler(urllib.request.HTTPSHandler):
+    def __init__(self, allow_remote: bool) -> None:
+        self.allow_remote = allow_remote
+        super().__init__()
+
+    def https_open(self, req):  # type: ignore[no-untyped-def]
+        connection = partial(
+            _PeerCheckedHTTPSConnection, allow_remote=self.allow_remote
+        )
+        return self.do_open(
+            connection,
+            req,
+            context=self._context,
+            check_hostname=self._check_hostname,
+        )
+
+
+def _replay_opener(allow_remote: bool) -> urllib.request.OpenerDirector:
+    return urllib.request.build_opener(
+        # Never let an environment proxy sidestep the address checks.
+        urllib.request.ProxyHandler({}),
+        _SafeRedirectHandler(allow_remote),
+        _PeerCheckedHTTPHandler(allow_remote),
+        _PeerCheckedHTTPSHandler(allow_remote),
+    )
+
+
 def replay(
     record: RequestRecord,
     target: str,
@@ -138,7 +230,7 @@ def replay(
         headers.update(extra_headers)
     data = record.body.encode("utf-8") if record.body else None
     request = urllib.request.Request(target, data=data, method=record.method, headers=headers)
-    opener = urllib.request.build_opener(_SafeRedirectHandler(allow_remote))
+    opener = _replay_opener(allow_remote)
     try:
         with opener.open(request, timeout=timeout) as response:
             payload = response.read()[:64_000]
@@ -158,6 +250,11 @@ def replay(
         }
     except urllib.error.URLError as error:
         logger.warning("replay failed for %s: %s", hostname, error.reason)
+        return {"ok": False, "status": 0, "headers": {}, "body": "replay failed"}
+    except (TimeoutError, OSError, http.client.HTTPException, ValueError) as error:
+        # Read-side failures (a target that stalls, resets, or sends garbage)
+        # are not wrapped in URLError by urllib.
+        logger.warning("replay failed for %s: %s", hostname, error)
         return {"ok": False, "status": 0, "headers": {}, "body": "replay failed"}
 
 
