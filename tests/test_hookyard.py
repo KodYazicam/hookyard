@@ -3,17 +3,24 @@ from __future__ import annotations
 import base64
 import hashlib
 import hmac
+import socket
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+import pytest
 from fastapi.testclient import TestClient
 
 from hookyard.app import create_app
 from hookyard.signatures import verify_github, verify_stripe, verify_slack, verify_discord, verify_hmac
 from hookyard.persist import JsonFileStore
 from hookyard.store import MemoryStore, new_record
-from hookyard.replay import pretty_json, replay, host_allowed
+from hookyard.replay import (
+    _check_connected_peer,
+    host_allowed,
+    pretty_json,
+    replay,
+)
 from hookyard.cli import build_parser
 
 
@@ -140,6 +147,86 @@ def test_replay_blocks_redirect_to_metadata() -> None:
         assert result["ok"] is False
         assert result["status"] == 0
         assert result["body"] == "replay failed"
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def test_connected_peer_check_blocks_rebinding_to_metadata() -> None:
+    class FakeSocket:
+        def __init__(self, address: str) -> None:
+            self.address = address
+
+        def getpeername(self) -> tuple[str, int]:
+            return self.address, 80
+
+    _check_connected_peer(FakeSocket("127.0.0.1"), False)  # type: ignore[arg-type]
+    _check_connected_peer(FakeSocket("10.1.2.3"), False)  # type: ignore[arg-type]
+    with pytest.raises(OSError, match="blocked"):
+        _check_connected_peer(FakeSocket("169.254.169.254"), True)  # type: ignore[arg-type]
+    with pytest.raises(OSError, match="blocked"):
+        _check_connected_peer(FakeSocket("8.8.8.8"), False)  # type: ignore[arg-type]
+    with pytest.raises(OSError, match="verify"):
+        _check_connected_peer(FakeSocket("not-an-ip"), False)  # type: ignore[arg-type]
+
+
+def test_replay_returns_generic_failure_on_read_timeout() -> None:
+    server = socket.socket()
+    server.bind(("127.0.0.1", 0))
+    server.listen(1)
+    port = server.getsockname()[1]
+
+    def accept_and_stall() -> None:
+        conn, _ = server.accept()
+        try:
+            time.sleep(1.0)
+        finally:
+            conn.close()
+
+    threading.Thread(target=accept_and_stall, daemon=True).start()
+    try:
+        record = new_record("demo", "POST", "/hook", "", {}, "x", "127.0.0.1")
+        started = time.monotonic()
+        result = replay(record, f"http://127.0.0.1:{port}/hook", timeout=0.2)
+        assert result == {
+            "ok": False,
+            "status": 0,
+            "headers": {},
+            "body": "replay failed",
+        }
+        assert time.monotonic() - started < 0.9
+    finally:
+        server.close()
+
+
+def test_replay_succeeds_on_loopback_and_ignores_environment_proxies(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    class Echo(BaseHTTPRequestHandler):
+        def do_POST(self) -> None:
+            length = int(self.headers.get("content-length", "0"))
+            body = self.rfile.read(length)
+            self.send_response(200)
+            self.send_header("Content-Type", "text/plain")
+            self.end_headers()
+            self.wfile.write(b"echo:" + body)
+
+        def log_message(self, *args: object) -> None:
+            return
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Echo)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    # A proxy must never sidestep the replay address checks.
+    monkeypatch.setenv("HTTP_PROXY", "http://127.0.0.1:9")
+    monkeypatch.setenv("http_proxy", "http://127.0.0.1:9")
+    monkeypatch.setenv("NO_PROXY", "")
+    monkeypatch.setenv("no_proxy", "")
+    try:
+        record = new_record("demo", "POST", "/hook", "", {}, "ping", "127.0.0.1")
+        result = replay(record, f"http://127.0.0.1:{server.server_port}/hook")
+        assert result["ok"] is True
+        assert result["status"] == 200
+        assert result["body"] == "echo:ping"
     finally:
         server.shutdown()
         server.server_close()
