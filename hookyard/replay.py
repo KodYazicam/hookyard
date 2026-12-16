@@ -7,6 +7,7 @@ import logging
 import socket
 import urllib.error
 import urllib.request
+import zlib
 from functools import partial
 from typing import Any
 from urllib.parse import urlparse
@@ -214,6 +215,33 @@ def _replay_opener(allow_remote: bool) -> urllib.request.OpenerDirector:
     )
 
 
+def _decode_content(payload: bytes, encoding: str | None) -> bytes:
+    """Decode a compressed response body, bounded to MAX_RESPONSE_BODY.
+
+    Unknown encodings and corrupt streams keep the original bytes; the
+    response headers still describe what the server actually sent.
+    """
+    coding = (encoding or "").strip().lower()
+    if coding in {"gzip", "x-gzip"}:
+        wbits = 16 + zlib.MAX_WBITS
+    elif coding == "deflate":
+        wbits = zlib.MAX_WBITS
+    else:
+        return payload
+    try:
+        # max_length bounds the output, so a decompression bomb cannot grow
+        # past what a plain response would have been allowed to return.
+        return zlib.decompressobj(wbits).decompress(payload, MAX_RESPONSE_BODY)
+    except zlib.error:
+        if coding != "deflate":
+            return payload
+    try:
+        # Some servers send raw deflate without the zlib wrapper.
+        return zlib.decompressobj(-zlib.MAX_WBITS).decompress(payload, MAX_RESPONSE_BODY)
+    except zlib.error:
+        return payload
+
+
 def replay(
     record: RequestRecord,
     target: str,
@@ -258,15 +286,18 @@ def replay(
                 "ok": True,
                 "status": response.status,
                 "headers": dict(response.headers.items()),
-                "body": payload.decode("utf-8", errors="replace"),
+                "body": _decode_content(payload, response.headers.get("Content-Encoding")).decode(
+                    "utf-8", errors="replace"
+                ),
             }
     except urllib.error.HTTPError as error:
         payload = error.read(MAX_RESPONSE_BODY)
+        encoding = error.headers.get("Content-Encoding") if error.headers else None
         return {
             "ok": False,
             "status": error.code,
             "headers": dict(error.headers.items()) if error.headers else {},
-            "body": payload.decode("utf-8", errors="replace"),
+            "body": _decode_content(payload, encoding).decode("utf-8", errors="replace"),
         }
     except urllib.error.URLError as error:
         logger.warning("replay failed for %s: %s", hostname, error.reason)
