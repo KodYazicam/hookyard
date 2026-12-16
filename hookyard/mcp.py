@@ -222,6 +222,29 @@ def list_presets() -> dict[str, Any]:
     return _get("/api/presets")
 
 
+def diff_requests(bin_id: str, left: str, right: str) -> dict[str, Any]:
+    """Compare two captured requests in the same bin.
+
+    Reports changed scalar fields, header additions/removals/changes, and a
+    unified body diff. Read-only; never crosses bins.
+    """
+    path = (
+        f"/api/bins/{quote(bin_id, safe='')}/diff"
+        f"?left={quote(str(left), safe='')}&right={quote(str(right), safe='')}"
+    )
+    return _get(path)
+
+
+def list_replay_audit(limit: int = 20) -> dict[str, Any]:
+    """List recent replay attempts: time, bin, target host, and status only.
+
+    Entries never contain bodies, headers, query strings, or full URLs. The
+    limit is clamped to the inspector's 200-entry buffer.
+    """
+    limit = max(1, min(int(limit), 200))
+    return _get(f"/api/replay-audit?limit={limit}")
+
+
 def pin_bin(bin_id: str, pinned: bool = True) -> dict[str, Any]:
     """Pin or unpin a bin so retention never removes it."""
     if not isinstance(pinned, bool):
@@ -435,6 +458,8 @@ Tools:
   get_request     Read one request with headers, body, and signatures.
   suggest_replay  Suggest a target from the loaded OpenAPI spec.
   list_presets    List replay presets (never secrets).
+  diff_requests   Compare two captured requests in one bin.
+  list_replay_audit  Recent replay attempts (time, bin, host, status).
   pin_bin         Pin or unpin a bin so retention keeps it.
   export_bin      Write one bin to a portable JSON archive.
   import_bin      Import an archive; rename=true avoids a name conflict.
@@ -516,6 +541,24 @@ def build_server():  # type: ignore[no-untyped-def]
     def list_presets_tool() -> dict[str, Any]:
         """List replay presets: name, target, and signing provider."""
         return list_presets()
+
+    @server.tool(name="diff_requests")
+    def diff_requests_tool(bin_id: str, left: str, right: str) -> dict[str, Any]:
+        """Compare two captured requests in the same bin.
+
+        Returns changed scalar fields, header additions/removals/changes, and a
+        unified body diff. Both request ids must belong to bin_id.
+        """
+        return diff_requests(bin_id, left, right)
+
+    @server.tool(name="list_replay_audit")
+    def list_replay_audit_tool(limit: int = 20) -> dict[str, Any]:
+        """List recent replay attempts (newest first): time, bin, host, status.
+
+        Metadata only: no bodies, headers, query strings, or full URLs. The
+        limit is clamped to the inspector's 200-entry buffer.
+        """
+        return list_replay_audit(limit)
 
     @server.tool(name="pin_bin")
     def pin_bin_tool(bin_id: str, pinned: bool = True) -> dict[str, Any]:

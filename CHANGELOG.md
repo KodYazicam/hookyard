@@ -12,6 +12,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `include_body=false` on `GET /api/bins/{id}` to omit request bodies from a
   listing; the UI and MCP `list_requests` use it so payloads are no longer
   transferred just to be discarded.
+- MCP `diff_requests` and `list_replay_audit` tools to compare two captures
+  and read the metadata-only replay audit from an agent.
 - Local webhook inspector with a browser UI and WebSocket live feed.
 - Search and method filters on `GET /api/bins/{id}`, with a debounced search
   box, method picker, and empty state in the UI.

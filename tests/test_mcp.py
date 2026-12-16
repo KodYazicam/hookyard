@@ -94,6 +94,8 @@ def test_server_registers_default_tools(
         "get_request",
         "suggest_replay",
         "list_presets",
+        "diff_requests",
+        "list_replay_audit",
         "pin_bin",
         "export_bin",
         "import_bin",
@@ -113,6 +115,8 @@ def test_replay_tool_is_opt_in(monkeypatch: pytest.MonkeyPatch) -> None:
         "get_request",
         "suggest_replay",
         "list_presets",
+        "diff_requests",
+        "list_replay_audit",
         "pin_bin",
         "export_bin",
         "import_bin",
@@ -300,6 +304,25 @@ def test_list_presets_passthrough(monkeypatch: pytest.MonkeyPatch) -> None:
     payload = {"presets": [{"name": "local", "target": "http://127.0.0.1:1", "sign": None}]}
     monkeypatch.setattr(mcp, "_get", lambda path: payload)
     assert mcp.list_presets() == payload
+
+
+def test_diff_requests_forwards_encoded_ids(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls: list[str] = []
+    monkeypatch.setattr(
+        mcp, "_get", lambda path: calls.append(path) or {"same": True}
+    )
+    assert mcp.diff_requests("demo", "a b", "c&d") == {"same": True}
+    assert calls == ["/api/bins/demo/diff?left=a%20b&right=c%26d"]
+
+
+def test_list_replay_audit_clamps_the_limit(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls: list[str] = []
+    monkeypatch.setattr(
+        mcp, "_get", lambda path: calls.append(path) or {"entries": []}
+    )
+    mcp.list_replay_audit(0)
+    mcp.list_replay_audit(9_999)
+    assert calls == ["/api/replay-audit?limit=1", "/api/replay-audit?limit=200"]
 
 
 def _seed_store(path) -> JsonFileStore:
