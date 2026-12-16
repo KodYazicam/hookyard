@@ -47,6 +47,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - MCP tools: `health`, `list_bins`, `list_requests`, and `get_request`.
 - Optional `mcp` and `discord` extras for editable installs.
 
+### Fixed
+
+- MCP `list_requests` now forwards `limit` to the inspector instead of relying
+  on the default page size.
+- OpenAPI example bodies no longer drop a `$ref` reused by sibling properties.
+
 ### Security
 
 - Replay now validates the address of the socket it actually connected to, so a
