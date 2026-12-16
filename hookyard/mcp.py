@@ -369,6 +369,27 @@ def suggest_replay(bin_id: str, request_id: str) -> dict[str, Any]:
     return payload
 
 
+def export_curl(
+    bin_id: str,
+    request_id: str,
+    target: str | None = None,
+    include_sensitive_headers: bool = False,
+) -> dict[str, Any]:
+    """Return a ready-to-run curl command for one captured request.
+
+    The command is built by the inspector. The target defaults to
+    http://127.0.0.1:3000/webhook. Headers that carry credentials are redacted
+    unless include_sensitive_headers is true.
+    """
+    filters: list[str] = []
+    if target:
+        filters.append(f"target={quote(str(target), safe='')}")
+    if not include_sensitive_headers:
+        filters.append("redact=true")
+    suffix = "?" + "&".join(filters) if filters else ""
+    return _get(f"/api/bins/{quote(bin_id, safe='')}/{quote(request_id, safe='')}/curl{suffix}")
+
+
 def replay_request(
     bin_id: str,
     request_id: str,
@@ -459,6 +480,7 @@ Tools:
   suggest_replay  Suggest a target from the loaded OpenAPI spec.
   list_presets    List replay presets (never secrets).
   diff_requests   Compare two captured requests in one bin.
+  export_curl     Build a curl command for one captured request.
   list_replay_audit  Recent replay attempts (time, bin, host, status).
   pin_bin         Pin or unpin a bin so retention keeps it.
   export_bin      Write one bin to a portable JSON archive.
@@ -550,6 +572,20 @@ def build_server():  # type: ignore[no-untyped-def]
         unified body diff. Both request ids must belong to bin_id.
         """
         return diff_requests(bin_id, left, right)
+
+    @server.tool(name="export_curl")
+    def export_curl_tool(
+        bin_id: str,
+        request_id: str,
+        target: str | None = None,
+        include_sensitive_headers: bool = False,
+    ) -> dict[str, Any]:
+        """Return a curl command that repeats one captured request.
+
+        The target defaults to http://127.0.0.1:3000/webhook. Credential
+        headers are redacted unless include_sensitive_headers is true.
+        """
+        return export_curl(bin_id, request_id, target, include_sensitive_headers)
 
     @server.tool(name="list_replay_audit")
     def list_replay_audit_tool(limit: int = 20) -> dict[str, Any]:

@@ -5,6 +5,7 @@ import json
 import re
 from pathlib import Path
 from typing import Annotated, Any
+from urllib.parse import urlparse
 
 from fastapi import Body, FastAPI, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import HTMLResponse, JSONResponse, Response
@@ -17,6 +18,8 @@ from .audit import (
     ReplayLimiter,
     resolve_replay_rate_limit,
 )
+from .curl import DEFAULT_TARGET as DEFAULT_CURL_TARGET
+from .curl import curl_command
 from .diff import diff_requests
 from .openapi import Operation, match_operation, operations
 from .presets import ReplayPreset
@@ -29,6 +32,7 @@ TEMPLATES = Path(__file__).parent / "templates"
 BIN_ID_RE = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
 HTTP_METHOD_RE = re.compile(r"^[!#$%&'*+\-.^_`|~0-9A-Za-z]{1,32}$")
 MAX_BODY = 1_000_000
+MAX_CURL_TARGET = 4096
 DEFAULT_LIMIT = 100
 MAX_LIMIT = 500
 DEFAULT_AUDIT_LIMIT = 50
@@ -252,6 +256,24 @@ def create_app(
         data = record.to_dict()
         data["pretty"] = pretty_json(record.body)
         return JSONResponse(data)
+
+    @app.get("/api/bins/{bin_id}/{request_id}/curl")
+    async def curl_for_request(
+        bin_id: str,
+        request_id: str,
+        target: str | None = None,
+        redact: bool = False,
+    ) -> Response:
+        record = store.get(bin_id, request_id)
+        if not record:
+            return JSONResponse({"error": "not found"}, status_code=404)
+        resolved = (target or "").strip() or DEFAULT_CURL_TARGET
+        if len(resolved) > MAX_CURL_TARGET:
+            return JSONResponse({"error": "target is too long"}, status_code=400)
+        parsed = urlparse(resolved)
+        if parsed.scheme not in {"http", "https"} or not parsed.netloc:
+            return JSONResponse({"error": "target must be an http(s) URL"}, status_code=400)
+        return {"curl": curl_command(record, resolved, redact_sensitive=redact)}
 
     @app.get("/api/bins/{bin_id}/{request_id}/openapi")
     async def openapi_match(bin_id: str, request_id: str) -> Response:
