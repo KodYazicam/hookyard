@@ -131,11 +131,7 @@ def _archive_data_file(
     *,
     purpose: str = "archive tools",
 ) -> str:
-    value = (
-        explicit
-        if explicit is not None
-        else os.environ.get("HOOKYARD_DATA_FILE", "")
-    )
+    value = explicit if explicit is not None else os.environ.get("HOOKYARD_DATA_FILE", "")
     path = str(value).strip()
     if not path:
         raise RuntimeError(
@@ -353,9 +349,7 @@ def suggest_replay(bin_id: str, request_id: str) -> dict[str, Any]:
 
     Example bodies from the spec are truncated to keep agent context bounded.
     """
-    payload = _get(
-        f"/api/bins/{quote(bin_id, safe='')}/{quote(request_id, safe='')}/openapi"
-    )
+    payload = _get(f"/api/bins/{quote(bin_id, safe='')}/{quote(request_id, safe='')}/openapi")
     operation = payload.get("operation")
     if isinstance(operation, dict):
         body = operation.get("body")
@@ -382,9 +376,7 @@ def replay_request(
     redacted.
     """
     if not _replay_enabled():
-        raise RuntimeError(
-            "MCP replay is disabled; set HOOKYARD_MCP_ALLOW_REPLAY=1 to enable it"
-        )
+        raise RuntimeError("MCP replay is disabled; set HOOKYARD_MCP_ALLOW_REPLAY=1 to enable it")
     if bool(target) == bool(preset):
         raise RuntimeError("send exactly one of target or preset")
     max_body_chars = max(1, min(int(max_body_chars), MAX_BODY_CHARS))
@@ -418,9 +410,7 @@ def get_request(
     max_body_chars (1..200000) to keep agent context bounded.
     """
     max_body_chars = max(1, min(int(max_body_chars), MAX_BODY_CHARS))
-    payload = _get(
-        f"/api/bins/{quote(bin_id, safe='')}/{quote(request_id, safe='')}"
-    )
+    payload = _get(f"/api/bins/{quote(bin_id, safe='')}/{quote(request_id, safe='')}")
     headers = payload.get("headers")
     if isinstance(headers, dict) and not include_sensitive_headers:
         payload["headers"] = _redact_headers({str(k): str(v) for k, v in headers.items()})
@@ -616,9 +606,7 @@ def build_server():  # type: ignore[no-untyped-def]
             retried) and audits every attempt. Response bodies are truncated
             and sensitive headers redacted.
             """
-            return replay_request(
-                bin_id, request_id, target, preset, max_body_chars
-            )
+            return replay_request(bin_id, request_id, target, preset, max_body_chars)
 
     return server
 

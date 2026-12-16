@@ -79,11 +79,7 @@ def _openapi(argv: list[str]) -> int:
 
     found = operations(document, args.base_url or None)
     if args.operation:
-        found = [
-            operation
-            for operation in found
-            if operation.operation_id == args.operation
-        ]
+        found = [operation for operation in found if operation.operation_id == args.operation]
         if not found:
             print(
                 f"kodyaz openapi: no operation with id {args.operation!r}",

@@ -55,9 +55,7 @@ def resolve_retention(
     max_age_days: float | None = None,
 ) -> tuple[int | None, float | None]:
     resolved_bins = (
-        _env_int(MAX_BINS_ENV)
-        if max_bins is None
-        else _checked_int(max_bins, "--max-bins")
+        _env_int(MAX_BINS_ENV) if max_bins is None else _checked_int(max_bins, "--max-bins")
     )
     resolved_age = (
         _env_float(MAX_AGE_DAYS_ENV)
@@ -67,9 +65,7 @@ def resolve_retention(
     return resolved_bins, resolved_age
 
 
-def describe_retention(
-    max_bins: int | None, max_age_days: float | None
-) -> str:
+def describe_retention(max_bins: int | None, max_age_days: float | None) -> str:
     limits: list[str] = []
     if max_bins is not None:
         limits.append(f"max {max_bins} bins")
@@ -87,26 +83,16 @@ def prune_data_file(
 ) -> dict[str, Any]:
     """Apply retention to a data file, only writing when not a dry run."""
     path = Path(data_file)
-    checked_bins = (
-        None if max_bins is None else _checked_int(max_bins, "max_bins")
-    )
-    checked_age = (
-        None
-        if max_age_days is None
-        else _checked_float(max_age_days, "max_age_days")
-    )
+    checked_bins = None if max_bins is None else _checked_int(max_bins, "max_bins")
+    checked_age = None if max_age_days is None else _checked_float(max_age_days, "max_age_days")
     configured = checked_bins is not None or checked_age is not None
 
     removed: list[str] = []
     pinned: list[str] = []
     if path.exists():
         store = JsonFileStore(path)
-        store.configure_retention(
-            max_bins=checked_bins, max_age_days=checked_age
-        )
-        removed = (
-            store.preview_prune() if dry_run else store.prune()
-        )
+        store.configure_retention(max_bins=checked_bins, max_age_days=checked_age)
+        removed = store.preview_prune() if dry_run else store.prune()
         pinned = store.pinned_bins()
 
     return {

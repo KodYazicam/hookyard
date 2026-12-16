@@ -70,9 +70,7 @@ def load_spec(path: str | Path) -> dict[str, Any]:
     if not isinstance(version, str):
         raise ValueError(f"{file} is not an OpenAPI 3 document (missing 'openapi')")
     if not version.startswith(("3.0", "3.1")):
-        raise ValueError(
-            f"unsupported OpenAPI version {version}; only 3.0 and 3.1 are supported"
-        )
+        raise ValueError(f"unsupported OpenAPI version {version}; only 3.0 and 3.1 are supported")
     return doc
 
 
@@ -82,9 +80,7 @@ def _parse_document(text: str, file: Path) -> Any:
     try:
         return json.loads(text)
     except json.JSONDecodeError as error:
-        raise ValueError(
-            f"{file} is not valid JSON: {error.msg} (line {error.lineno})"
-        ) from error
+        raise ValueError(f"{file} is not valid JSON: {error.msg} (line {error.lineno})") from error
 
 
 def _parse_yaml(text: str, file: Path) -> Any:
@@ -92,8 +88,7 @@ def _parse_yaml(text: str, file: Path) -> Any:
         import yaml  # type: ignore
     except ImportError:
         raise ValueError(
-            f"{file} is YAML; install PyYAML to read it: "
-            'pip install "hookyard[yaml]"'
+            f'{file} is YAML; install PyYAML to read it: pip install "hookyard[yaml]"'
         ) from None
     try:
         return yaml.safe_load(text)
@@ -129,9 +124,7 @@ def operations(doc: dict[str, Any], base_url: str | None = None) -> list[Operati
     return found
 
 
-def match_operation(
-    found: list[Operation], method: str, path: str
-) -> Operation | None:
+def match_operation(found: list[Operation], method: str, path: str) -> Operation | None:
     """Find the first operation matching a captured method and path."""
     wanted = method.upper()
     actual = path.split("?", 1)[0]
@@ -168,9 +161,7 @@ def _join(base: str, path: str) -> str | None:
     return urlunsplit((parts.scheme, parts.netloc, joined, "", ""))
 
 
-def _server_url(
-    doc: dict[str, Any], item: dict[str, Any], operation: dict[str, Any]
-) -> str | None:
+def _server_url(doc: dict[str, Any], item: dict[str, Any], operation: dict[str, Any]) -> str | None:
     for source in (
         operation.get("servers"),
         item.get("servers"),
@@ -187,7 +178,8 @@ def _server_url(
             variables = server.get("variables")
             if isinstance(variables, dict):
                 url = _PATH_PARAM_RE.sub(
-                    lambda match: _server_variable(variables, match.group(1)), url
+                    lambda match, variables=variables: _server_variable(variables, match.group(1)),
+                    url,
                 )
             parts = urlsplit(url)
             if parts.scheme in {"http", "https"} and parts.netloc:
@@ -256,7 +248,7 @@ def _path_matches(template: str, actual: str) -> bool:
         return False
     return all(
         _segment_matches(expected, got)
-        for expected, got in zip(expected_segments, actual_segments)
+        for expected, got in zip(expected_segments, actual_segments, strict=True)
     )
 
 
@@ -270,18 +262,14 @@ def _segment_matches(template: str, actual: str) -> bool:
     return re.fullmatch(pattern, actual) is not None
 
 
-def _example_body(
-    operation: dict[str, Any], doc: dict[str, Any]
-) -> tuple[str | None, str]:
+def _example_body(operation: dict[str, Any], doc: dict[str, Any]) -> tuple[str | None, str]:
     request_body = _resolve(doc, operation.get("requestBody"))
     if not isinstance(request_body, dict):
         return None, "application/json"
     content = request_body.get("content")
     if not isinstance(content, dict) or not content:
         return None, "application/json"
-    content_type = (
-        "application/json" if "application/json" in content else next(iter(content))
-    )
+    content_type = "application/json" if "application/json" in content else next(iter(content))
     media = _resolve(doc, content.get(content_type))
     if not isinstance(media, dict):
         return None, content_type
@@ -357,9 +345,7 @@ def _example_from_schema(
     return None
 
 
-def _resolve(
-    doc: dict[str, Any], node: Any, seen: set[str] | None = None
-) -> Any:
+def _resolve(doc: dict[str, Any], node: Any, seen: set[str] | None = None) -> Any:
     """Resolve a local ``#/...`` reference; external references return None."""
     if not isinstance(node, dict):
         return node
