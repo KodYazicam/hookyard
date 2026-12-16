@@ -51,6 +51,13 @@ pre {
 .meta { color: var(--muted); margin-bottom: 12px; }
 .error { color: var(--bad); }
 .small { padding: 2px 8px; font-size: 12px; }
+.feed { margin-left: 6px; font-size: 12px; }
+.feed::before { content: "● "; }
+.feed.live { color: var(--ok); }
+.feed.down { color: var(--bad); }
+li.more { border: 0; background: none; padding: 0 0 8px; cursor: default; }
+li.more:hover { border-color: transparent; }
+li.more button { width: 100%; }
 @media (max-width: 760px) {
   header { flex-direction: column; align-items: flex-start; gap: 12px; }
   header .row { flex-wrap: wrap; }
