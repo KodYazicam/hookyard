@@ -278,6 +278,12 @@ def test_cli_pin_reports_a_corrupt_data_file(tmp_path, capsys) -> None:
     assert path.read_text(encoding="utf-8") == "{oops"
 
 
+def test_cli_pin_reports_a_data_file_error(tmp_path, capsys) -> None:
+    # A directory is readable as a path but fails like any other I/O error.
+    assert cli_main(["pin", "demo", "--data-file", str(tmp_path)]) == 2
+    assert "error:" in capsys.readouterr().err
+
+
 def test_prune_keeps_and_reports_pinned_bins(tmp_path, capsys) -> None:
     now = time.time()
     path = tmp_path / "store.json"

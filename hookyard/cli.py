@@ -163,7 +163,7 @@ def _archive_command(command: str, argv: list[str]) -> int:
     if command == "export":
         try:
             store = JsonFileStore(args.data_file)
-        except ValueError as error:
+        except (OSError, ValueError) as error:
             print(f"error: {error}", file=sys.stderr)
             return 2
         if args.bin not in store.bins():
@@ -190,6 +190,9 @@ def _archive_command(command: str, argv: list[str]) -> int:
     try:
         store = JsonFileStore(args.data_file)
         imported = import_archive(store, loaded, rename=args.rename)
+    except OSError as error:
+        print(f"error: {error}", file=sys.stderr)
+        return 2
     except (ArchiveError, ValueError) as error:
         print(f"error: {error}", file=sys.stderr)
         return 1
@@ -294,7 +297,7 @@ def _pin_command(argv: list[str]) -> int:
 
     try:
         store = JsonFileStore(args.data_file)
-    except ValueError as error:
+    except (OSError, ValueError) as error:
         print(f"error: {error}", file=sys.stderr)
         return 2
     if args.bin not in store.bins():
@@ -303,12 +306,16 @@ def _pin_command(argv: list[str]) -> int:
             file=sys.stderr,
         )
         return 1
-    if args.unpin:
-        store.unpin(args.bin)
-        print(f"unpinned {args.bin}")
-    else:
-        store.pin(args.bin)
-        print(f"pinned {args.bin}")
+    try:
+        if args.unpin:
+            store.unpin(args.bin)
+            print(f"unpinned {args.bin}")
+        else:
+            store.pin(args.bin)
+            print(f"pinned {args.bin}")
+    except OSError as error:
+        print(f"error: {error}", file=sys.stderr)
+        return 2
     return 0
 
 
