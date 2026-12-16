@@ -2,11 +2,15 @@ from __future__ import annotations
 
 import argparse
 import os
+import re
 import sys
 from urllib.parse import urlsplit
 
 from .audit import resolve_replay_rate_limit
 from .retention import describe_retention, prune_data_file, resolve_retention
+
+# RFC 9110 field-name: an HTTP token.
+HEADER_NAME_RE = re.compile(r"^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$")
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -260,7 +264,8 @@ def _share_command(argv: list[str]) -> int:
     except OSError as error:
         print(f"error: {error}", file=sys.stderr)
         return 2
-    print(f"shared {args.bin} ({len(records)} requests) -> {args.output}")
+    count = f"{len(records)} request" if len(records) == 1 else f"{len(records)} requests"
+    print(f"shared {args.bin} ({count}) -> {args.output}")
     return 0
 
 
@@ -409,6 +414,12 @@ def main(argv: list[str] | None = None) -> int:
     if not 1 <= args.port <= 65535:
         print(
             f"error: --port must be between 1 and 65535 (got {args.port})",
+            file=sys.stderr,
+        )
+        return 2
+    if not HEADER_NAME_RE.fullmatch(args.hmac_header):
+        print(
+            f"error: --hmac-header must be an HTTP header name (got {args.hmac_header!r})",
             file=sys.stderr,
         )
         return 2
