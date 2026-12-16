@@ -3,8 +3,10 @@ from __future__ import annotations
 import json
 
 import pytest
+from fastapi.testclient import TestClient
 
 from hookyard import archive
+from hookyard.app import create_app
 from hookyard.cli import main as cli_main
 from hookyard.persist import JsonFileStore
 from hookyard.store import MemoryStore, new_record
@@ -338,3 +340,82 @@ def test_deeply_nested_archive_fails_cleanly(tmp_path) -> None:
     path.write_text("[" * 100000 + "]" * 100000, encoding="utf-8")
     with pytest.raises(archive.ArchiveError, match="nested too deeply"):
         archive.load_archive(path)
+
+
+# --- HTTP API --------------------------------------------------------------
+
+
+def test_api_export_and_import_round_trip() -> None:
+    client = TestClient(create_app())
+    client.post(
+        "/b/demo/hook",
+        content=b'{"ok":true}',
+        headers={"content-type": "application/json"},
+    )
+
+    exported = client.get("/api/bins/demo/export")
+    assert exported.status_code == 200
+    payload = exported.json()
+    assert payload["format"] == archive.ARCHIVE_FORMAT
+    assert payload["version"] == archive.ARCHIVE_VERSION
+    assert payload["bin"] == "demo"
+    assert [request["path"] for request in payload["requests"]] == ["/hook"]
+
+    other = TestClient(create_app())
+    imported = other.post("/api/bins/import", json=payload)
+    assert imported.status_code == 200
+    assert imported.json() == {
+        "ok": True,
+        "bin": "demo",
+        "archive_bin": "demo",
+        "renamed": False,
+        "requests": 1,
+        "version": archive.ARCHIVE_VERSION,
+    }
+    restored = other.get("/api/bins/demo").json()["requests"]
+    assert [row["body"] for row in restored] == ['{"ok":true}']
+
+
+def test_api_export_unknown_bin_is_404() -> None:
+    client = TestClient(create_app())
+    assert client.get("/api/bins/missing/export").status_code == 404
+
+
+def test_api_import_validates_and_renames() -> None:
+    client = TestClient(create_app())
+    document = {"format": archive.ARCHIVE_FORMAT, "version": 1, "bin": "demo", "requests": []}
+
+    assert client.post("/api/bins/import", json=document).status_code == 200
+
+    conflict = client.post("/api/bins/import", json=document)
+    assert conflict.status_code == 400
+    assert "already exists" in conflict.json()["error"]
+
+    renamed = client.post("/api/bins/import?rename=true", json=document)
+    assert renamed.status_code == 200
+    assert renamed.json()["bin"] == "demo-2"
+    assert renamed.json()["renamed"] is True
+
+    malformed = client.post("/api/bins/import", json={"version": 99})
+    assert malformed.status_code == 400
+    assert "unsupported archive version" in malformed.json()["error"]
+
+    not_an_object = client.post("/api/bins/import", json=[])
+    assert not_an_object.status_code == 400
+    assert "not a JSON object" in not_an_object.json()["error"]
+
+
+def test_api_import_persists_to_the_data_file(tmp_path) -> None:
+    path = tmp_path / "store.json"
+    client = TestClient(create_app(store=JsonFileStore(path)))
+
+    document = {"version": 1, "bin": "demo", "requests": []}
+    assert client.post("/api/bins/import", json=document).status_code == 200
+
+    assert JsonFileStore(path).bins() == ["demo"]
+
+
+def test_api_archive_routes_are_token_protected() -> None:
+    client = TestClient(create_app(token="s3cret"))
+    assert client.get("/api/bins/demo/export").status_code == 401
+    assert client.post("/api/bins/import", json={}).status_code == 401
