@@ -63,9 +63,25 @@ class Hub:
             self.disconnect(ws)
 
 
+# A cookie value is printable latin-1 without separators: RFC 6265's
+# cookie-octet, i.e. no space, double quote, comma, semicolon, or backslash.
+COOKIE_VALUE_RE = re.compile(r"^[\x21\x23-\x2b\x2d-\x3a\x3c-\x5b\x5d-\x7e]+$")
+
+
 def _token_eq(left: str, right: str) -> bool:
     """Constant-time token comparison that still accepts non-ASCII tokens."""
     return hmac.compare_digest(left.encode("utf-8"), right.encode("utf-8"))
+
+
+def _cookie_value_ok(token: str) -> bool:
+    """Whether a token can be stored in a cookie without breaking the header.
+
+    Tokens are compared as UTF-8 bytes, so --token may be any text. A cookie
+    is a latin-1 header without control characters or separators, so exotic
+    tokens are authenticated through the query string or Authorization
+    header instead of being remembered in a cookie.
+    """
+    return bool(COOKIE_VALUE_RE.fullmatch(token))
 
 
 def _token_ok(request: Request, token: str | None) -> bool:
@@ -130,7 +146,11 @@ def create_app(
             )
             return HTMLResponse(html, status_code=401)
         response = await call_next(request)
-        if token and request.query_params.get("token") == token:
+        if (
+            token
+            and _cookie_value_ok(token)
+            and _token_eq(request.query_params.get("token") or "", token)
+        ):
             response.set_cookie("hookyard_token", token, httponly=True, samesite="lax")
         return response
 

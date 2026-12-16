@@ -696,6 +696,27 @@ def test_token_compare_accepts_non_ascii_tokens() -> None:
     assert client.get("/api/bins", params={"token": "sëcret"}).status_code == 200
 
 
+@pytest.mark.parametrize(
+    "token",
+    ["şifre", "日本語", "a\nb", "a;b", "a b", 'a"b', "a,b", "a\\b"],
+)
+def test_tokens_that_cannot_be_cookies_still_authenticate(token: str) -> None:
+    client = TestClient(create_app(token=token))
+    for path in ("/", "/api/bins"):
+        response = client.get(path, params={"token": token})
+        assert response.status_code == 200
+        assert "set-cookie" not in response.headers
+
+
+def test_ordinary_tokens_are_remembered_in_a_cookie() -> None:
+    client = TestClient(create_app(token="s3cret"))
+    response = client.get("/", params={"token": "s3cret"})
+    assert response.status_code == 200
+    assert "hookyard_token" in response.headers["set-cookie"]
+    # The cookie keeps the UI unlocked once the query string is gone.
+    assert client.get("/api/bins").status_code == 200
+
+
 def test_websocket_auth_accepts_the_http_token_sources() -> None:
     client = TestClient(create_app(token="tok"))
     for url, kwargs in (
