@@ -1,0 +1,232 @@
+from __future__ import annotations
+
+import json
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+import pytest
+
+from hookyard import tail
+from hookyard.cli import main as cli_main
+
+
+def _serve(handler: type[BaseHTTPRequestHandler]) -> ThreadingHTTPServer:
+    server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return server
+
+
+def test_normalize_url_strips_a_trailing_slash() -> None:
+    assert tail.normalize_url("http://127.0.0.1:4242/") == "http://127.0.0.1:4242"
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "",
+        "ftp://127.0.0.1:4242",
+        "http://user:pass@127.0.0.1:4242",
+        "http://127.0.0.1:4242?token=leak",
+        "http://127.0.0.1:4242#fragment",
+    ],
+)
+def test_normalize_url_rejects_unsafe_values(url: str) -> None:
+    with pytest.raises(tail.TailError):
+        tail.normalize_url(url)
+
+
+def test_fetch_requests_sends_the_token_and_filters() -> None:
+    seen: dict = {}
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            seen["path"] = self.path
+            seen["auth"] = self.headers.get("Authorization")
+            payload = json.dumps(
+                {"bin": "demo", "requests": [{"id": "a"}, {"missing": "id"}]}
+            ).encode()
+            self.send_response(200)
+            self.send_header("content-type", "application/json")
+            self.send_header("content-length", str(len(payload)))
+            self.end_headers()
+            self.wfile.write(payload)
+
+        def log_message(self, *args) -> None:
+            pass
+
+    server = _serve(Handler)
+    try:
+        rows = tail.fetch_requests(
+            f"http://127.0.0.1:{server.server_port}",
+            "demo",
+            "tok",
+            include_body=False,
+        )
+    finally:
+        server.shutdown()
+        server.server_close()
+    assert [row["id"] for row in rows] == ["a"]
+    assert seen["path"] == "/api/bins/demo?limit=500&include_body=false"
+    assert seen["auth"] == "Bearer tok"
+
+
+def test_fetch_requests_reports_http_errors() -> None:
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            payload = b"unauthorized"
+            self.send_response(401)
+            self.send_header("content-length", str(len(payload)))
+            self.end_headers()
+            self.wfile.write(payload)
+
+        def log_message(self, *args) -> None:
+            pass
+
+    server = _serve(Handler)
+    try:
+        with pytest.raises(tail.TailError, match="HTTP 401: unauthorized"):
+            tail.fetch_requests(
+                f"http://127.0.0.1:{server.server_port}",
+                "demo",
+                "",
+                include_body=False,
+            )
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def test_fetch_requests_rejects_invalid_json() -> None:
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            payload = b"not json"
+            self.send_response(200)
+            self.send_header("content-length", str(len(payload)))
+            self.end_headers()
+            self.wfile.write(payload)
+
+        def log_message(self, *args) -> None:
+            pass
+
+    server = _serve(Handler)
+    try:
+        with pytest.raises(tail.TailError, match="invalid JSON"):
+            tail.fetch_requests(
+                f"http://127.0.0.1:{server.server_port}",
+                "demo",
+                "",
+                include_body=False,
+            )
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def test_follow_skips_history_and_prints_new_requests_oldest_first() -> None:
+    responses = [
+        [{"id": "old", "path": "/old"}],
+        [
+            {"id": "new2", "path": "/new2"},
+            {"id": "new1", "path": "/new1"},
+            {"id": "old", "path": "/old"},
+        ],
+    ]
+
+    def fetch(*_args, **_kwargs):
+        return responses.pop(0)
+
+    lines: list[str] = []
+    assert tail.follow("demo", once=True, as_json=True, output=lines.append, fetch=fetch) == 0
+    assert [json.loads(line)["id"] for line in lines] == ["new1", "new2"]
+
+
+def test_follow_polls_until_interrupted() -> None:
+    responses = [
+        [{"id": "old"}],
+        [{"id": "new", "method": "POST", "path": "/hook"}],
+        [{"id": "new", "method": "POST", "path": "/hook"}],
+    ]
+
+    def fetch(*_args, **_kwargs):
+        return responses.pop(0)
+
+    def stop(_interval: float) -> None:
+        raise KeyboardInterrupt
+
+    lines: list[str] = []
+    with pytest.raises(KeyboardInterrupt):
+        tail.follow("demo", output=lines.append, fetch=fetch, sleep=stop)
+    assert len(lines) == 1
+    assert "new" in lines[0]
+
+
+def test_follow_rejects_a_tiny_interval() -> None:
+    with pytest.raises(tail.TailError, match="interval"):
+        tail.follow("demo", interval=0.01, once=True)
+
+
+def test_format_request_includes_the_body_and_tolerates_surrogates() -> None:
+    row = {
+        "id": "a",
+        "method": "POST",
+        "path": "/hook",
+        "query": "x=1",
+        "created_at": 1,
+        "body": "bad\ud800",
+    }
+    line = tail.format_request(row, include_body=True)
+    assert "POST" in line
+    assert "/hook?x=1" in line
+    assert "bad?" in line
+    assert "\ud800" not in line
+
+
+def test_cli_tail_dispatches(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls: dict = {}
+
+    def fake_follow(bin_id: str, **kwargs) -> int:
+        calls["bin"] = bin_id
+        calls.update(kwargs)
+        return 0
+
+    monkeypatch.setattr("hookyard.tail.follow", fake_follow)
+    assert (
+        cli_main(
+            [
+                "tail",
+                "demo",
+                "--once",
+                "--url",
+                "http://127.0.0.1:1234/",
+                "--token",
+                "t",
+                "--interval",
+                "0.5",
+                "--body",
+                "--json",
+            ]
+        )
+        == 0
+    )
+    assert calls == {
+        "bin": "demo",
+        "url": "http://127.0.0.1:1234/",
+        "token": "t",
+        "interval": 0.5,
+        "once": True,
+        "include_body": True,
+        "as_json": True,
+    }
+
+
+def test_cli_tail_reports_a_bad_url(capsys: pytest.CaptureFixture[str]) -> None:
+    assert cli_main(["tail", "--url", "ftp://example.com"]) == 1
+    assert "error:" in capsys.readouterr().err
+
+
+def test_cli_tail_exits_quietly_on_ctrl_c(monkeypatch: pytest.MonkeyPatch) -> None:
+    def stop(*_args, **_kwargs):
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr("hookyard.tail.follow", stop)
+    assert cli_main(["tail"]) == 0
