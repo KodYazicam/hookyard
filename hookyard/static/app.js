@@ -489,7 +489,8 @@ document.getElementById("export").onclick = async () => {
     document.body.appendChild(link);
     link.click();
     link.remove();
-    URL.revokeObjectURL(url);
+    // Give the browser a moment to start the download before dropping the blob.
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
   } catch (error) {
     emptyEl.hidden = false;
     emptyEl.textContent = `Cannot export this bin: ${error.message}`;

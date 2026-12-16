@@ -404,6 +404,10 @@ def test_api_import_validates_and_renames() -> None:
     assert not_an_object.status_code == 400
     assert "not a JSON object" in not_an_object.json()["error"]
 
+    missing_body = client.post("/api/bins/import")
+    assert missing_body.status_code == 400
+    assert "not a JSON object" in missing_body.json()["error"]
+
 
 def test_api_import_persists_to_the_data_file(tmp_path) -> None:
     path = tmp_path / "store.json"
