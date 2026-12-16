@@ -12,6 +12,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 
+from .archive import ARCHIVE_VERSION, ArchiveError, export_payload, import_archive, parse_archive
 from .audit import (
     AUDIT_BUFFER_SIZE,
     ReplayAudit,
@@ -200,6 +201,27 @@ def create_app(
             )
         return SafeJSONResponse({"id": store.create_bin(bin_id)})
 
+    @app.post("/api/bins/import")
+    async def import_bin(
+        payload: Annotated[Any, Body()] = None,
+        rename: bool = False,
+    ) -> Response:
+        try:
+            loaded = parse_archive(payload)
+            destination = import_archive(store, loaded, rename=rename)
+        except (ArchiveError, ValueError) as error:
+            return SafeJSONResponse({"error": str(error)}, status_code=400)
+        return SafeJSONResponse(
+            {
+                "ok": True,
+                "bin": destination,
+                "archive_bin": loaded.bin_id,
+                "renamed": destination != loaded.bin_id,
+                "requests": len(loaded.records),
+                "version": ARCHIVE_VERSION,
+            }
+        )
+
     @app.get("/api/bins")
     async def list_bins() -> dict[str, list[str]]:
         return {"bins": store.bins(), "pinned": store.pinned_bins()}
@@ -273,6 +295,13 @@ def create_app(
         if not left_record or not right_record:
             return SafeJSONResponse({"error": "not found"}, status_code=404)
         return {"bin": bin_id, **diff_requests(left_record, right_record)}
+
+    @app.get("/api/bins/{bin_id}/export")
+    async def export_bin(bin_id: str) -> Response:
+        if bin_id not in store.bins():
+            return SafeJSONResponse({"error": "not found"}, status_code=404)
+        records = store.list(bin_id, limit=store.limit)
+        return SafeJSONResponse(export_payload(bin_id, records))
 
     @app.put("/api/bins/{bin_id}/pin")
     async def set_bin_pin(
