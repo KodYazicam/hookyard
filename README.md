@@ -599,6 +599,7 @@ app = create_app(secrets={"github": "..."}, allow_remote_replay=False, token="ui
 ## Security
 
 - Default bind is loopback.
+- The live WebSocket feed rejects a browser `Origin` that does not match `Host` (or `X-Forwarded-Host` behind a proxy), so a cross-site page cannot read captured webhooks. Non-browser clients that send no `Origin` still connect.
 - Replay resolves IPs; metadata stays blocked.
 - The MCP client uses a proxy-free opener for loopback calls, keeps the bearer token on the configured origin across redirects, and caps API responses at 8 MiB.
 - UI method/path are rendered with `textContent` (no HTML injection from a crafted webhook path).

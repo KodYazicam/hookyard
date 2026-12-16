@@ -20,7 +20,7 @@ import pytest
 from fastapi import WebSocketDisconnect
 from fastapi.testclient import TestClient
 
-from hookyard.app import Hub, create_app
+from hookyard.app import Hub, _origin_allowed, create_app
 from hookyard.cli import build_parser
 from hookyard.cli import main as cli_main
 from hookyard.persist import JsonFileStore
@@ -983,6 +983,41 @@ def test_ordinary_tokens_are_remembered_in_a_cookie() -> None:
     assert "hookyard_token" in response.headers["set-cookie"]
     # The cookie keeps the UI unlocked once the query string is gone.
     assert client.get("/api/bins").status_code == 200
+
+
+@pytest.mark.parametrize(
+    "origin, host, expected",
+    [
+        (None, "127.0.0.1:4242", True),
+        ("http://127.0.0.1:4242", "127.0.0.1:4242", True),
+        ("http://[::1]:4242", "[::1]:4242", True),
+        ("http://localhost:4242", "LOCALHOST:4242", True),
+        ("http://127.0.0.1:3000", "127.0.0.1:4242", False),
+        ("https://evil.example", "127.0.0.1:4242", False),
+        ("null", "127.0.0.1:4242", False),
+        ("http://example.com", "example.com, proxy.local", True),
+        ("http://example.com", "", False),
+    ],
+)
+def test_origin_allowed(origin: str | None, host: str, expected: bool) -> None:
+    assert _origin_allowed(origin, host) is expected
+
+
+def test_websocket_rejects_a_cross_origin_browser() -> None:
+    client = TestClient(create_app())
+    for origin in ("http://evil.example", "null", "http://testserver:1"):
+        with (
+            pytest.raises(WebSocketDisconnect),
+            client.websocket_connect("/ws", headers={"origin": origin}),
+        ):
+            pass
+
+
+def test_websocket_accepts_same_origin_and_missing_origin() -> None:
+    client = TestClient(create_app())
+    for headers in ({}, {"origin": "http://testserver"}):
+        with client.websocket_connect("/ws", headers=headers) as ws:
+            ws.send_text("ping")
 
 
 def test_websocket_auth_accepts_the_http_token_sources() -> None:
