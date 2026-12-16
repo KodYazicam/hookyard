@@ -112,9 +112,14 @@ def _request(
         with _open_url(request, timeout=timeout) as response:
             body = _read_bounded(response).decode("utf-8", "replace")
     except HTTPError as error:
-        detail = _read_bounded(error).decode("utf-8", "replace")[:500]
+        try:
+            detail = _read_bounded(error).decode("utf-8", "replace")[:500]
+            retry_after = (
+                error.headers.get("Retry-After") if error.code == 429 and error.headers else None
+            )
+        finally:
+            error.close()
         if error.code == 429:
-            retry_after = error.headers.get("Retry-After") if error.headers else None
             hint = f"; retry after {retry_after}s" if retry_after else ""
             raise RuntimeError(
                 f"hookyard API returned HTTP 429 (replay rate limited{hint}): {detail}"
@@ -275,7 +280,7 @@ def export_bin(
     path = _archive_data_file(data_file)
     try:
         store = JsonFileStore(path)
-    except ValueError as error:
+    except (OSError, ValueError) as error:
         raise RuntimeError(str(error)) from error
     if bin_id not in store.bins():
         raise RuntimeError(f"bin {bin_id!r} not found in {path}")
@@ -320,7 +325,7 @@ def import_bin(
     try:
         store = JsonFileStore(path)
         imported = import_archive(store, loaded, rename=rename)
-    except (ArchiveError, ValueError) as error:
+    except (ArchiveError, OSError, ValueError) as error:
         raise RuntimeError(str(error)) from error
     return {
         "ok": True,

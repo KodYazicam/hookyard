@@ -721,6 +721,14 @@ def test_websocket_auth_rejects_bad_tokens(url, kwargs) -> None:
         pass
 
 
+def test_websocket_receive_error_still_unregisters_the_client() -> None:
+    app = create_app()
+    client = TestClient(app)
+    with pytest.raises(KeyError), client.websocket_connect("/ws") as ws:
+        ws.send_bytes(b"binary")
+    assert app.state.hub.clients == []
+
+
 def test_discord_ping_requires_key() -> None:
     app = create_app()
     client = TestClient(app)
@@ -730,6 +738,18 @@ def test_discord_ping_requires_key() -> None:
         headers={"content-type": "application/json"},
     )
     assert res.status_code == 401
+
+
+def test_discord_ping_detection_requires_an_integer_type() -> None:
+    client = TestClient(create_app())
+    # JSON true compares equal to 1 in Python, but Discord sends an integer.
+    res = client.post(
+        "/b/demo",
+        content=b'{"type":true}',
+        headers={"content-type": "application/json"},
+    )
+    assert res.status_code == 200
+    assert res.json()["ok"] is True
 
 
 def test_slack_url_verification_echoes_the_challenge() -> None:
@@ -771,6 +791,20 @@ def test_json_non_object_bodies_are_captured_once() -> None:
     assert len(stored) == len(payloads)
 
 
+def test_deeply_nested_json_is_captured_without_a_recursion_error() -> None:
+    app = create_app()
+    client = TestClient(app)
+    body = "[" * 5000 + "]" * 5000
+    res = client.post(
+        "/b/demo",
+        content=body.encode(),
+        headers={"content-type": "application/json"},
+    )
+    assert res.status_code == 200
+    assert res.json()["ok"] is True
+    assert len(app.state.store.list("demo")) == 1
+
+
 def test_json_file_store(tmp_path) -> None:
     path = tmp_path / "store.json"
     store = JsonFileStore(path, limit=10)
@@ -782,6 +816,15 @@ def test_json_file_store(tmp_path) -> None:
     assert rows[0].body == '{"ok":true}'
     again.clear("demo")
     assert JsonFileStore(path).list("demo") == []
+
+
+def test_json_store_creates_the_parent_directory_only_when_writing(tmp_path) -> None:
+    path = tmp_path / "missing" / "store.json"
+    store = JsonFileStore(path)
+    # Opening a store for reading (export, dry run) must not create paths.
+    assert not path.parent.exists()
+    store.create_bin("demo")
+    assert path.exists()
 
 
 def test_json_store_skips_noop_writes(tmp_path, monkeypatch) -> None:
