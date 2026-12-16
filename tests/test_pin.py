@@ -253,6 +253,13 @@ def test_cli_pins_and_unpins(tmp_path, capsys) -> None:
     assert "unpinned demo" in capsys.readouterr().out
     assert JsonFileStore(path).pinned_bins() == []
 
+    assert cli_main(["pin", "demo", "--unpin", "--data-file", str(path)]) == 0
+    assert "was not pinned" in capsys.readouterr().out
+    assert cli_main(["pin", "demo", "--data-file", str(path)]) == 0
+    assert "pinned demo" in capsys.readouterr().out
+    assert cli_main(["pin", "demo", "--data-file", str(path)]) == 0
+    assert "already pinned" in capsys.readouterr().out
+
 
 def test_cli_pin_requires_a_data_file(monkeypatch, capsys) -> None:
     monkeypatch.delenv("HOOKYARD_DATA_FILE", raising=False)

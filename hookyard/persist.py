@@ -20,7 +20,6 @@ class JsonFileStore(MemoryStore):
     ) -> None:
         super().__init__(limit=limit, max_bins=max_bins, max_age_days=max_age_days)
         self.path = Path(path)
-        self.path.parent.mkdir(parents=True, exist_ok=True)
         self._load()
         self.prune()
 
@@ -80,6 +79,9 @@ class JsonFileStore(MemoryStore):
             }
             tmp = self.path.with_suffix(self.path.suffix + ".tmp")
             try:
+                # Creating the parent only when there is something to write
+                # keeps read-only commands (export, dry-run) side-effect free.
+                self.path.parent.mkdir(parents=True, exist_ok=True)
                 tmp.write_text(json.dumps(payload), encoding="utf-8")
                 tmp.replace(self.path)
             except OSError:

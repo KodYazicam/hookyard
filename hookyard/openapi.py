@@ -68,7 +68,7 @@ def load_spec(path: str | Path) -> dict[str, Any]:
     version = doc.get("openapi")
     if not isinstance(version, str):
         raise ValueError(f"{file} is not an OpenAPI 3 document (missing 'openapi')")
-    if not version.startswith(("3.0", "3.1")):
+    if not re.fullmatch(r"3\.(0|1)(\.\d+)?", version):
         raise ValueError(f"unsupported OpenAPI version {version}; only 3.0 and 3.1 are supported")
     return doc
 
