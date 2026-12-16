@@ -911,6 +911,77 @@ def test_json_file_store(tmp_path) -> None:
     assert JsonFileStore(path).list("demo") == []
 
 
+def test_json_store_reads_do_not_wait_for_a_slow_write(tmp_path, monkeypatch) -> None:
+    from hookyard import persist
+
+    path = tmp_path / "store.json"
+    store = JsonFileStore(path)
+    store.add(new_record("demo", "POST", "/hook", "", {}, "{}", "127.0.0.1"))
+
+    real_write = persist.write_text_atomic
+    writing = threading.Event()
+
+    def slow_write(*args, **kwargs):  # type: ignore[no-untyped-def]
+        writing.set()
+        time.sleep(0.5)
+        real_write(*args, **kwargs)
+
+    monkeypatch.setattr(persist, "write_text_atomic", slow_write)
+    writer = threading.Thread(
+        target=store.add,
+        args=(new_record("demo", "POST", "/hook/2", "", {}, "{}", "127.0.0.1"),),
+    )
+    writer.start()
+    try:
+        assert writing.wait(1)
+        started = time.monotonic()
+        store.list("demo")
+        store.bins()
+        elapsed = time.monotonic() - started
+    finally:
+        writer.join()
+    # The store lock must not be held across the fsync'd write.
+    assert elapsed < 0.3
+    assert len(JsonFileStore(path).list("demo")) == 2
+
+
+def test_concurrent_saves_keep_every_record(tmp_path) -> None:
+    path = tmp_path / "store.json"
+    store = JsonFileStore(path, limit=100)
+    records = [
+        new_record("demo", "POST", f"/hook/{i}", "", {}, "{}", "127.0.0.1") for i in range(40)
+    ]
+    threads = [threading.Thread(target=store.add, args=(record,)) for record in records]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    assert len(JsonFileStore(path, limit=100).list("demo", limit=100)) == 40
+
+
+def test_capture_does_not_block_the_event_loop_on_a_slow_store() -> None:
+    class SlowStore(MemoryStore):
+        def add(self, record):  # type: ignore[no-untyped-def]
+            time.sleep(0.5)
+            return super().add(record)
+
+    async def scenario() -> float:
+        app = create_app(store=SlowStore())
+        transport = httpx.ASGITransport(app=app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+            task = asyncio.create_task(client.post("/b/demo", content=b"{}"))
+            started = time.monotonic()
+            await asyncio.sleep(0.1)
+            slept = time.monotonic() - started
+            caught = await task
+            assert caught.status_code == 200
+            return slept
+
+    # A blocking store write would hold the loop and stretch the 0.1 s sleep
+    # to the full 0.5 s store delay.
+    assert asyncio.run(scenario()) < 0.3
+
+
 def test_json_store_creates_the_parent_directory_only_when_writing(tmp_path) -> None:
     path = tmp_path / "missing" / "store.json"
     store = JsonFileStore(path)
