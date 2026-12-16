@@ -153,6 +153,11 @@ class MemoryStore:
         q: str | None = None,
         method: str | None = None,
     ) -> list[RequestRecord]:
+        """Return up to ``limit`` matching records, newest first.
+
+        The bin is snapshotted under the store lock and filtered outside it,
+        so a concurrent capture or delete may or may not appear in the result.
+        """
         needle = q.casefold() if q else ""
         method_filter = method.upper() if method else ""
         with self._lock:
@@ -173,6 +178,7 @@ class MemoryStore:
         return found
 
     def get(self, bin_id: str, request_id: str) -> RequestRecord | None:
+        """Return one record by id from a snapshot of the bin."""
         with self._lock:
             items = list(self._bins.get(bin_id, []))
         for item in items:
