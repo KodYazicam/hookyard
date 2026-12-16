@@ -43,6 +43,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   producing broken API paths; archive and pin CLI commands report data-file
   I/O errors instead of a traceback; `POST /api/bins` rejects an explicitly
   empty id; `MemoryStore` rejects a non-positive limit.
+- Archive import refuses an archive with more requests than a bin keeps
+  instead of silently truncating it, and MCP replay waits 30 seconds for the
+  inspector (which may use its full 10-second replay timeout) instead of 10.
 
 ## [1.1.0] - 2026-12-16
 

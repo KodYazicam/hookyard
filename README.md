@@ -198,6 +198,7 @@ hookyard import demo.json --data-file ./other.json
 - Archives carry `"version": 1`. Import validates the whole document before writing anything: invalid JSON, missing fields, duplicate request ids, invalid bin ids, and unsupported versions leave the data file untouched.
 - Both commands need `--data-file` or `HOOKYARD_DATA_FILE`.
 - Import refuses to overwrite an existing bin. Pass `--rename` to import under the next free name (for example `demo-2`); the original bin stays intact.
+- Import also refuses an archive with more requests than a bin keeps (500), instead of silently dropping records past the cap.
 - Export writes through a temporary file and replaces the target atomically, so a failed export leaves no partial archive.
 - Archives contain captured headers and bodies, which may include live secrets. Handle them like the data file.
 
