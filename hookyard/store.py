@@ -41,17 +41,24 @@ def _validate_max_bins(value: int | None) -> int | None:
     return value
 
 
+def _as_finite_float(value: int | float) -> float | None:
+    """Convert to a finite float, or None when the value cannot be represented."""
+    try:
+        number = float(value)
+    except OverflowError:
+        return None
+    return number if math.isfinite(number) else None
+
+
 def _validate_max_age_days(value: float | None) -> float | None:
     if value is None:
         return None
-    if (
-        isinstance(value, bool)
-        or not isinstance(value, (int, float))
-        or not math.isfinite(float(value))
-        or value <= 0
-    ):
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
         raise ValueError("max_age_days must be a positive number")
-    return float(value)
+    number = _as_finite_float(value)
+    if number is None or number <= 0:
+        raise ValueError("max_age_days must be a positive number")
+    return number
 
 
 def _last_activity(records: list[RequestRecord]) -> float | None:
@@ -371,12 +378,10 @@ def record_from_dict(bin_id: str, item: Any, *, strict: bool = False) -> Request
         raise ValueError("'remote' must be a string")
 
     created_at = item.get("created_at", 0)
-    if (
-        isinstance(created_at, bool)
-        or not isinstance(created_at, (int, float))
-        or not math.isfinite(float(created_at))
-        or created_at < 0
-    ):
+    if isinstance(created_at, bool) or not isinstance(created_at, (int, float)):
+        raise ValueError("'created_at' must be a non-negative number")
+    created_value = _as_finite_float(created_at)
+    if created_value is None or created_value < 0:
         raise ValueError("'created_at' must be a non-negative number")
 
     # Encode lazily: a body with a lone surrogate cannot be encoded, and an
@@ -401,7 +406,7 @@ def record_from_dict(bin_id: str, item: Any, *, strict: bool = False) -> Request
         body=body,
         content_type=content_type,
         remote=remote,
-        created_at=float(created_at),
+        created_at=created_value,
         size=size,
         signatures=dict(signatures),
     )

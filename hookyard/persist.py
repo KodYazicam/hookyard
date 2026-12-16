@@ -36,6 +36,10 @@ class JsonFileStore(MemoryStore):
                 f"cannot load data file {self.path}: invalid JSON "
                 f"({error.msg} at line {error.lineno})"
             ) from error
+        except RecursionError:
+            raise ValueError(
+                f"cannot load data file {self.path}: JSON is nested too deeply"
+            ) from None
         bins = raw.get("bins") if isinstance(raw, dict) else None
         if not isinstance(bins, dict):
             raise ValueError(

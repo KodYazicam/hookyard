@@ -81,6 +81,8 @@ def load_archive(path: str | Path) -> Archive:
         raise ArchiveError(
             f"{file} is not valid JSON: {error.msg} (line {error.lineno})"
         ) from error
+    except RecursionError:
+        raise ArchiveError(f"{file} is nested too deeply to parse") from None
     return parse_archive(raw, source=str(file))
 
 
