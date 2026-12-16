@@ -67,7 +67,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Replay now runs in a worker thread, so a slow target no longer stalls
   captures or the rest of the inspector, and response bodies are read with the
   64 KB cap instead of being buffered in full.
-<<<<<<< HEAD
 - `JsonFileStore` no longer rewrites the data file when a bin already exists or
   when clearing an unknown or empty bin, and the pin endpoint returns `404`
   instead of `500` if the bin disappears between the lookup and the pin.
