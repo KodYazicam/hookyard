@@ -130,6 +130,12 @@ class JsonFileStore(MemoryStore):
             self._save()
         return n
 
+    def remove_bin(self, bin_id: str) -> bool:
+        removed = super().remove_bin(bin_id)
+        if removed:
+            self._save()
+        return removed
+
     def delete(self, bin_id: str, request_id: str) -> bool:
         deleted = super().delete(bin_id, request_id)
         if deleted:

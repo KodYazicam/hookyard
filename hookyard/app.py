@@ -313,8 +313,12 @@ def create_app(
         return {"bin": bin_id, "requests": rows}
 
     @app.delete("/api/bins/{bin_id}")
-    async def clear_bin(bin_id: str) -> dict[str, int]:
-        return {"cleared": store.clear(bin_id)}
+    async def clear_bin(bin_id: str, purge: bool = False) -> Response:
+        if not purge:
+            return {"cleared": await run_in_threadpool(store.clear, bin_id)}
+        if not await run_in_threadpool(store.remove_bin, bin_id):
+            return SafeJSONResponse({"error": "not found"}, status_code=404)
+        return {"removed": True, "bin": bin_id}
 
     @app.delete("/api/bins/{bin_id}/{request_id}")
     async def delete_request(bin_id: str, request_id: str) -> Response:

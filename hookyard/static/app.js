@@ -473,6 +473,31 @@ document.getElementById("clear").onclick = async () => {
   }
 };
 
+document.getElementById("remove").onclick = async () => {
+  const bin = binId();
+  if (!window.confirm(`Remove bin "${bin}" and its pin? This cannot be undone.`)) {
+    return;
+  }
+  try {
+    const res = await fetch(`/api/bins/${encodeURIComponent(bin)}?purge=true`, {
+      method: "DELETE",
+      headers: authHeaders(),
+    });
+    if (!res.ok && res.status !== 404) throw new Error(`HTTP ${res.status}`);
+    pinnedBins.delete(bin);
+    updatePinButton();
+    resetDetail();
+    currentItems = [];
+    listEl.replaceChildren();
+    emptyEl.hidden = false;
+    emptyEl.textContent = "Bin removed. Open a bin to start again.";
+    await loadPins();
+  } catch (error) {
+    emptyEl.hidden = false;
+    emptyEl.textContent = `Cannot remove this bin: ${error.message}`;
+  }
+};
+
 function downloadFile(name, content, type) {
   const blob = new Blob([content], { type });
   const url = URL.createObjectURL(blob);

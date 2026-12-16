@@ -39,6 +39,7 @@ Catch URLs (`/b/{bin}`) stay public so vendors can POST. The UI and `/api/*` can
 - [Bins and URLs](#bins-and-urls)
 - [Retention policy](#retention-policy)
 - [Pin bins](#pin-bins)
+- [Remove bins](#remove-bins)
 - [Prune stored bins](#prune-stored-bins)
 - [Portable bin archives](#portable-bin-archives)
 - [Static HTML share snapshots](#static-html-share-snapshots)
@@ -169,8 +170,23 @@ hookyard pin demo --unpin --data-file ./hookyard.json
   A data file without it loads with no pins. A malformed `"pinned"` value is
   reported as an error instead of being silently dropped.
 - Pins are local protection, not bin content: portable archives do not carry
-  them. Clearing a bin's requests keeps its pin.
+  them. Clearing a bin's requests keeps its pin; removing the bin drops it.
 - `hookyard prune` prints pinned bins that were kept.
+
+## Remove bins
+
+Clearing a bin keeps it (and its pin). To delete the bin itself:
+
+```bash
+hookyard purge demo --data-file ./hookyard.json
+# or through the running inspector:
+curl -X DELETE -H "Authorization: Bearer $HOOKYARD_TOKEN" \
+  "http://127.0.0.1:4242/api/bins/demo?purge=true"
+```
+
+The UI **Remove** button and the MCP `purge_bin` tool use the same endpoint.
+Removing one bin never touches other bins. Plain `DELETE /api/bins/{id}`
+without `?purge=true` keeps the documented clear behaviour.
 
 ## Prune stored bins
 
@@ -401,7 +417,8 @@ presets, and read the replay audit. It cannot clear an individual bin.
 and writes it to the data file named by `HOOKYARD_DATA_FILE` (the same file the
 inspector uses with `--data-file`). `prune_bins` applies `HOOKYARD_MAX_BINS` /
 `HOOKYARD_MAX_AGE_DAYS`; pass `dry_run: true` to preview. `pin_bin` toggles the
-retention protection of one bin. `replay_request` is
+retention protection of one bin, and `purge_bin` removes a bin (and its pin)
+entirely. `replay_request` is
 only registered when you opt in with `HOOKYARD_MCP_ALLOW_REPLAY=1`; it still
 goes through the inspector's SSRF and redirect checks and shares the same
 replay limiter and audit trail. A `429` is surfaced to the agent as an error
@@ -433,6 +450,7 @@ hookyard mcp
 | `export_curl` | Build a curl command for one request; credential headers are redacted unless `include_sensitive_headers: true`. |
 | `list_replay_audit` | Recent replay attempts (`time`, `bin`, `host`, `status` only). |
 | `pin_bin` | Pin or unpin a bin so retention keeps it. |
+| `purge_bin` | Remove a bin and its pin entirely (unlike clearing it). |
 | `export_bin` | Write one bin to a portable, versioned JSON archive. Requires `HOOKYARD_DATA_FILE`. |
 | `import_bin` | Import an archive; `rename: true` resolves an existing bin name. Requires `HOOKYARD_DATA_FILE`. |
 | `prune_bins` | Apply retention; `dry_run: true` previews. Requires `HOOKYARD_DATA_FILE`. |
@@ -440,8 +458,8 @@ hookyard mcp
 
 `import_bin` and `prune_bins` write directly to `HOOKYARD_DATA_FILE`. Avoid
 writing while another inspector is actively capturing to the same file, or the
-last writer wins. `pin_bin` goes through the running inspector instead, so it
-does not have that race.
+last writer wins. `pin_bin` and `purge_bin` go through the running inspector
+instead, so they do not have that race.
 
 Example client configuration:
 
@@ -519,6 +537,7 @@ tail [bin]               follow a running inspector (no data file needed)
 import PATH [--rename]   import an archive (needs --data-file)
 prune [--dry-run]        apply retention to a data file (needs --data-file)
 pin <bin> [--unpin]      protect a bin from retention (needs --data-file)
+purge <bin>              remove a bin and its pin (needs --data-file)
 ```
 
 `hookyard tail` follows a running inspector from the terminal by polling the
@@ -564,7 +583,7 @@ kodyaz openapi ./openapi.json --json > operations.json
 | GET | `/api/bins/{id}/{req}/openapi` | matched OpenAPI operation + suggested replay target |
 | GET | `/api/bins/{id}/{req}/curl` | `target` (http(s), default local webhook) and `redact=true`; returns `{ "curl": "…" }` |
 | GET | `/api/bins/{id}/diff?left={req}&right={req}` | read-only diff of two requests in the bin |
-| DELETE | `/api/bins/{id}` | clear |
+| DELETE | `/api/bins/{id}` | clear; `?purge=true` removes the bin and its pin (`404` if unknown) |
 | DELETE | `/api/bins/{id}/{req}` | delete one captured request (`404` if unknown); the bin and its pin stay |
 | POST | `/api/bins/{id}/{req}/replay` | `{ "target": "http://127.0.0.1:3000/x" }` or `{ "preset": "local-stripe" }`; `429` + `Retry-After` over the rate limit |
 | GET | `/api/replay-audit?limit=N` | recent replay audit entries (`time`, `bin`, `host`, `status`) |
