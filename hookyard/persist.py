@@ -28,13 +28,22 @@ class JsonFileStore(MemoryStore):
     def _load(self) -> None:
         if not self.path.exists():
             return
-        try:
-            raw = json.loads(self.path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError):
+        text = self.path.read_text(encoding="utf-8")
+        if not text.strip():
             return
+        try:
+            raw = json.loads(text)
+        except json.JSONDecodeError as error:
+            raise ValueError(
+                f"cannot load data file {self.path}: invalid JSON "
+                f"({error.msg} at line {error.lineno})"
+            ) from error
         bins = raw.get("bins") if isinstance(raw, dict) else None
         if not isinstance(bins, dict):
-            return
+            raise ValueError(
+                f"cannot load data file {self.path}: expected an object "
+                "with a 'bins' object"
+            )
         with self._lock:
             loaded: dict[str, list[RequestRecord]] = {}
             for bin_id, records in bins.items():
@@ -49,21 +58,26 @@ class JsonFileStore(MemoryStore):
                 loaded[str(bin_id)] = bucket[: self.limit]
             self._bins = loaded
 
-    def _snapshot(self) -> dict[str, list[RequestRecord]]:
-        with self._lock:
-            return {bin_id: list(records) for bin_id, records in self._bins.items()}
-
     def _save(self) -> None:
-        snapshot = self._snapshot()
-        payload = {
-            "bins": {
-                bin_id: [record.to_dict() for record in records]
-                for bin_id, records in snapshot.items()
+        # Hold the store lock across snapshot + write so concurrent writers
+        # cannot replace the file out of order and lose the newer snapshot.
+        with self._lock:
+            payload = {
+                "bins": {
+                    bin_id: [record.to_dict() for record in records]
+                    for bin_id, records in self._bins.items()
+                }
             }
-        }
-        tmp = self.path.with_suffix(self.path.suffix + ".tmp")
-        tmp.write_text(json.dumps(payload), encoding="utf-8")
-        tmp.replace(self.path)
+            tmp = self.path.with_suffix(self.path.suffix + ".tmp")
+            try:
+                tmp.write_text(json.dumps(payload), encoding="utf-8")
+                tmp.replace(self.path)
+            except OSError:
+                try:
+                    tmp.unlink()
+                except OSError:
+                    pass
+                raise
 
     def prune(self, now: float | None = None) -> list[str]:
         removed = super().prune(now)

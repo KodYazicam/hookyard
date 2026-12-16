@@ -422,6 +422,18 @@ def test_mcp_export_reports_unwritable_output(
     assert not output.exists()
 
 
+def test_mcp_export_reports_a_corrupt_data_file(
+    tmp_path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    source = tmp_path / "source.json"
+    source.write_text("{oops", encoding="utf-8")
+    monkeypatch.setenv("HOOKYARD_DATA_FILE", str(source))
+
+    with pytest.raises(RuntimeError, match="invalid JSON"):
+        mcp.export_bin("demo", str(tmp_path / "demo.json"))
+    assert source.read_text(encoding="utf-8") == "{oops"
+
+
 def test_mcp_archive_tools_require_data_file(
     tmp_path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
