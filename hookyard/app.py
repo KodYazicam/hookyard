@@ -270,7 +270,11 @@ def create_app(
         resolved = (target or "").strip() or DEFAULT_CURL_TARGET
         if len(resolved) > MAX_CURL_TARGET:
             return JSONResponse({"error": "target is too long"}, status_code=400)
-        parsed = urlparse(resolved)
+        try:
+            parsed = urlparse(resolved)
+        except ValueError:
+            # A malformed IPv6 literal raises instead of returning a URL.
+            return JSONResponse({"error": "target must be an http(s) URL"}, status_code=400)
         if parsed.scheme not in {"http", "https"} or not parsed.netloc:
             return JSONResponse({"error": "target must be an http(s) URL"}, status_code=400)
         return {"curl": curl_command(record, resolved, redact_sensitive=redact)}

@@ -669,7 +669,7 @@ def test_api_builds_curl_for_a_captured_request() -> None:
     )
     assert "http://localhost:9000/hook" in custom.json()["curl"]
 
-    for target in ("file:///etc/passwd", "not-a-url", "x" * 4097):
+    for target in ("file:///etc/passwd", "not-a-url", "http://[::1", "x" * 4097):
         assert (
             client.get(
                 f"/api/bins/demo/{request_id}/curl",
