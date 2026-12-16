@@ -217,10 +217,14 @@ def create_app(
             return JSONResponse({"error": "pinned must be a boolean"}, status_code=400)
         if bin_id not in store.bins():
             return JSONResponse({"error": "not found"}, status_code=404)
-        if pinned:
-            store.pin(bin_id)
-        else:
-            store.unpin(bin_id)
+        try:
+            if pinned:
+                store.pin(bin_id)
+            else:
+                store.unpin(bin_id)
+        except KeyError:
+            # The bin was pruned between the check and the pin.
+            return JSONResponse({"error": "not found"}, status_code=404)
         return {"bin": bin_id, "pinned": store.is_pinned(bin_id)}
 
     @app.get("/api/bins/{bin_id}/{request_id}")
