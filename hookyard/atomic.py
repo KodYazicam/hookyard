@@ -1,0 +1,66 @@
+"""Atomic, private file writes for data files and archives.
+
+Captured webhooks and portable archives can contain live secrets, so files
+are created owner-only (0600) regardless of the process umask. The write goes
+through a unique temporary file in the target directory and an atomic replace,
+so a crash or a full disk never leaves a half-written document.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import os
+import tempfile
+from pathlib import Path
+
+PRIVATE_FILE_MODE = 0o600
+
+
+def write_text_atomic(
+    path: str | Path,
+    text: str,
+    *,
+    encoding: str = "utf-8",
+    create_parents: bool = True,
+) -> None:
+    """Write ``text`` to ``path`` privately and atomically.
+
+    The temporary file is created with ``mkstemp`` (O_EXCL, random name,
+    0600), so a predictable name cannot be pre-created as a symlink to an
+    unrelated file. It is flushed and fsynced before the replace, and the
+    target directory is fsynced afterwards on a best-effort basis.
+    """
+    target = Path(path)
+    if create_parents:
+        target.parent.mkdir(parents=True, exist_ok=True)
+    descriptor, temporary_name = tempfile.mkstemp(
+        dir=target.parent,
+        prefix=f".{target.name}.",
+        suffix=".tmp",
+    )
+    temporary = Path(temporary_name)
+    try:
+        with os.fdopen(descriptor, "w", encoding=encoding, newline="") as handle:
+            handle.write(text)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(temporary, target)
+        _fsync_directory(target.parent)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            temporary.unlink()
+        raise
+
+
+def _fsync_directory(directory: Path) -> None:
+    """Best-effort fsync of a directory so a rename survives a crash."""
+    try:
+        descriptor = os.open(directory, os.O_RDONLY)
+    except OSError:
+        return
+    try:
+        os.fsync(descriptor)
+    except OSError:
+        pass
+    finally:
+        os.close(descriptor)

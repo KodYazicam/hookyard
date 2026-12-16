@@ -473,6 +473,19 @@ document.getElementById("clear").onclick = async () => {
   }
 };
 
+function downloadFile(name, content, type) {
+  const blob = new Blob([content], { type });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = name;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  // Give the browser a moment to start the download before dropping the blob.
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
 document.getElementById("export").onclick = async () => {
   const bin = binId();
   try {
@@ -481,19 +494,24 @@ document.getElementById("export").onclick = async () => {
     });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const data = await res.json();
-    const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = `${bin}.json`;
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-    // Give the browser a moment to start the download before dropping the blob.
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    downloadFile(`${bin}.json`, JSON.stringify(data, null, 2), "application/json");
   } catch (error) {
     emptyEl.hidden = false;
     emptyEl.textContent = `Cannot export this bin: ${error.message}`;
+  }
+};
+
+document.getElementById("share").onclick = async () => {
+  const bin = binId();
+  try {
+    const res = await fetch(`/api/bins/${encodeURIComponent(bin)}/share`, {
+      headers: authHeaders(),
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    downloadFile(`${bin}.html`, await res.text(), "text/html");
+  } catch (error) {
+    emptyEl.hidden = false;
+    emptyEl.textContent = `Cannot share this bin: ${error.message}`;
   }
 };
 

@@ -5,6 +5,22 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- `hookyard share`, `GET /api/bins/{id}/share`, and the UI **Share** button
+  write a self-contained HTML snapshot of one bin: no server or JavaScript,
+  escaped payloads, and credential headers redacted by default.
+  `--include-sensitive` keeps the headers and `--limit N` shares only the
+  newest N requests.
+
+### Fixed
+
+- A stalled live-feed client can no longer hold up a webhook acknowledgement:
+  WebSocket broadcasts run concurrently with a per-client timeout, and a
+  client that times out or fails to send is dropped from the feed.
+
 ## [1.3.0] - 2026-12-16
 
 Bins can now move between machines through the inspector itself, and
@@ -16,9 +32,6 @@ malformed or hostile input can no longer crash the API.
   portable archive through the running inspector (no data-file access),
   with `?rename=true` to resolve a name conflict. The UI gains **Export**
   and **Import** actions built on them.
-  ([#105](https://github.com/KodYazicam/hookyard/pull/105), closes
-  [#104](https://github.com/KodYazicam/hookyard/issues/104))
-
 ### Fixed
 
 - Malformed input now fails cleanly instead of with a traceback or a 500: the

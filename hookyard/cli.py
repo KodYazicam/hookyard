@@ -14,7 +14,7 @@ def build_parser() -> argparse.ArgumentParser:
         prog="hookyard",
         description="Local webhook inspector. Catch, inspect, verify, replay.",
         epilog=(
-            "Commands: hookyard mcp, export, import, prune, pin. "
+            "Commands: hookyard mcp, export, import, share, prune, pin. "
             'MCP server: hookyard mcp (install with: pip install "hookyard[mcp]")'
         ),
     )
@@ -201,6 +201,69 @@ def _archive_command(command: str, argv: list[str]) -> int:
     return 0
 
 
+def _share_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="hookyard share",
+        description="Write a static, self-contained HTML snapshot of one bin.",
+    )
+    parser.add_argument(
+        "--data-file",
+        default=os.environ.get("HOOKYARD_DATA_FILE", ""),
+        help="data file holding the bin (or HOOKYARD_DATA_FILE)",
+    )
+    parser.add_argument("bin", help="bin id to share")
+    parser.add_argument("-o", "--output", required=True, help="path of the HTML file to write")
+    parser.add_argument(
+        "--include-sensitive",
+        action="store_true",
+        help="keep credential headers instead of redacting them",
+    )
+    parser.add_argument(
+        "--limit",
+        type=int,
+        default=None,
+        help="share only the newest N requests (default: everything the store keeps)",
+    )
+    return parser
+
+
+def _share_command(argv: list[str]) -> int:
+    args = _share_parser().parse_args(argv)
+    if not args.data_file:
+        print(
+            "error: a data file is required; pass --data-file or HOOKYARD_DATA_FILE",
+            file=sys.stderr,
+        )
+        return 2
+    if args.limit is not None and args.limit < 1:
+        print("error: --limit must be >= 1", file=sys.stderr)
+        return 2
+
+    from .persist import JsonFileStore
+    from .share import write_share
+
+    try:
+        store = JsonFileStore(args.data_file)
+    except (OSError, ValueError) as error:
+        print(f"error: {error}", file=sys.stderr)
+        return 2
+    if args.bin not in store.bins():
+        print(
+            f"error: bin {args.bin!r} not found in {args.data_file}",
+            file=sys.stderr,
+        )
+        return 1
+    limit = store.limit if args.limit is None else min(args.limit, store.limit)
+    records = store.list(args.bin, limit=limit)
+    try:
+        write_share(args.output, args.bin, records, redact=not args.include_sensitive)
+    except OSError as error:
+        print(f"error: {error}", file=sys.stderr)
+        return 2
+    print(f"shared {args.bin} ({len(records)} requests) -> {args.output}")
+    return 0
+
+
 def _prune_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="hookyard prune",
@@ -328,6 +391,8 @@ def main(argv: list[str] | None = None) -> int:
         return mcp_main(raw[1:])
     if raw and raw[0] in {"export", "import"}:
         return _archive_command(raw[0], raw[1:])
+    if raw and raw[0] == "share":
+        return _share_command(raw[1:])
     if raw and raw[0] == "prune":
         return _prune_command(raw[1:])
     if raw and raw[0] == "pin":
