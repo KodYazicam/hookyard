@@ -7,7 +7,6 @@ secrets), so treat them like the data file itself.
 
 from __future__ import annotations
 
-import contextlib
 import json
 import re
 from collections.abc import Iterable
@@ -16,6 +15,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from .atomic import write_text_atomic
 from .store import MemoryStore, RequestRecord, record_from_dict
 
 ARCHIVE_VERSION = 1
@@ -54,16 +54,16 @@ def export_payload(
 
 
 def write_archive(path: str | Path, bin_id: str, records: Iterable[RequestRecord]) -> None:
-    """Write an archive via a temporary file, then atomically replace the target."""
+    """Write an archive privately and atomically (owner-only, then replace)."""
     target = Path(path)
-    temporary = target.with_name(target.name + ".tmp")
     payload = export_payload(bin_id, records)
     try:
-        temporary.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
-        temporary.replace(target)
+        write_text_atomic(
+            target,
+            json.dumps(payload, indent=2) + "\n",
+            create_parents=False,
+        )
     except OSError as error:
-        with contextlib.suppress(OSError):
-            temporary.unlink()
         raise ArchiveError(f"cannot write archive {target}: {error.strerror or error}") from error
 
 

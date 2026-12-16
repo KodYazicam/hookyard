@@ -262,7 +262,12 @@ class MemoryStore:
             return self._prune_locked(now)
 
     def import_bin(self, bin_id: str, records: list[RequestRecord]) -> None:
-        """Insert a whole bin in one step, refusing to overwrite an existing one."""
+        """Insert a whole bin in one step, refusing to overwrite an existing one.
+
+        Retention is not applied here: an import is not a capture, so it never
+        silently drops the imported bin (or another one). The next capture,
+        explicit prune, or data-file open enforces the configured limits.
+        """
         if len(records) > self.limit:
             raise ValueError(
                 f"bin has {len(records)} requests, more than the store keeps ({self.limit})"
@@ -271,7 +276,6 @@ class MemoryStore:
             if bin_id in self._bins:
                 raise ValueError(f"bin {bin_id!r} already exists")
             self._bins[bin_id] = [replace(record, bin_id=bin_id) for record in records]
-            self._prune_locked()
 
     def subscribe(self, listener: Listener) -> Callable[[], None]:
         self._listeners.append(listener)
@@ -386,9 +390,11 @@ def record_from_dict(bin_id: str, item: Any, *, strict: bool = False) -> Request
     if created_value is None or created_value < 0:
         raise ValueError("'created_at' must be a non-negative number")
 
-    # Encode lazily: a body with a lone surrogate cannot be encoded, and an
-    # eager default would fail even when 'size' is present.
-    size = item["size"] if "size" in item else len(body.encode("utf-8"))
+    # Encode lazily: a body with a lone surrogate cannot be encoded strictly,
+    # and an eager default would fail even when 'size' is present. The fallback
+    # matches new_record(): measure the text as UTF-8 with replacement instead
+    # of dropping a legacy record that has no stored size.
+    size = item["size"] if "size" in item else len(body.encode("utf-8", errors="replace"))
     if isinstance(size, bool) or not isinstance(size, int) or size < 0:
         raise ValueError("'size' must be a non-negative integer")
 

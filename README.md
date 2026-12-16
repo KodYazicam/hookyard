@@ -201,7 +201,8 @@ hookyard import demo.json --data-file ./other.json
 - Both commands need `--data-file` or `HOOKYARD_DATA_FILE`.
 - Import refuses to overwrite an existing bin. Pass `--rename` to import under the next free name (for example `demo-2`); the original bin stays intact.
 - Import also refuses an archive with more requests than a bin keeps (500), instead of silently dropping records past the cap.
-- Export writes through a temporary file and replaces the target atomically, so a failed export leaves no partial archive.
+- Import does not apply retention as a side effect: the next capture, `hookyard prune`, or data-file open enforces `--max-bins` / `--max-age-days`.
+- Export writes through a temporary file and replaces the target atomically, so a failed export leaves no partial archive. The archive is owner-only (`0600`), like the data file.
 - Archives contain captured headers and bodies, which may include live secrets. Handle them like the data file.
 - The running inspector exposes the same documents: `GET /api/bins/{id}/export` returns one archive and `POST /api/bins/import` (with `?rename=true` for a name conflict) inserts it. The UI's **Export** and **Import** buttons use them, so a bin can be moved without touching the data file, even from an in-memory store.
 
@@ -587,7 +588,7 @@ app = create_app(secrets={"github": "..."}, allow_remote_replay=False, token="ui
 - Replay resolves IPs; metadata stays blocked.
 - The MCP client uses a proxy-free opener for loopback calls and caps API responses at 8 MiB.
 - UI method/path are rendered with `textContent` (no HTML injection from a crafted webhook path).
-- Do not commit captured payloads (`hookyard.json` is gitignored); they can contain live secrets.
+- Do not commit captured payloads (`hookyard.json` is gitignored); they can contain live secrets. Data files and archives are written owner-only (`0600`) through a unique temp file, but the directory and the payloads themselves still deserve protection.
 - Treat `--host 0.0.0.0` without `--token` as “anyone can read my webhooks.”
 
 Full policy: [SECURITY.md](./SECURITY.md).
