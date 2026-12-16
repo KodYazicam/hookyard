@@ -128,7 +128,7 @@ def test_list_requests_forwards_encoded_filters(monkeypatch: pytest.MonkeyPatch)
 
     monkeypatch.setattr(mcp, "_get", fake_get)
     result = mcp.list_requests("demo", limit=5, q="a b&c", method="post")
-    assert calls == ["/api/bins/demo?limit=5&q=a%20b%26c&method=post"]
+    assert calls == ["/api/bins/demo?limit=5&include_body=false&q=a%20b%26c&method=post"]
     assert result["bin"] == "demo"
     assert result["requests"] == []
 

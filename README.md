@@ -489,7 +489,7 @@ kodyaz openapi ./openapi.json --json > operations.json
 | GET | `/api/bins` | `{ "bins": [...], "pinned": [...] }` |
 | PUT | `/api/bins/{id}/pin` | `{ "pinned": true\|false }` (empty body pins; `404` for an unknown bin) |
 | GET | `/api/presets` | replay presets (name, target, sign; no secrets) |
-| GET | `/api/bins/{id}` | recent requests; optional `q`, `method`, and `limit` filters |
+| GET | `/api/bins/{id}` | recent requests; optional `q`, `method`, `limit`, and `include_body` filters |
 | GET | `/api/bins/{id}/{req}` | one request + `pretty` JSON |
 | GET | `/api/bins/{id}/{req}/openapi` | matched OpenAPI operation + suggested replay target |
 | GET | `/api/bins/{id}/diff?left={req}&right={req}` | read-only diff of two requests in the bin |
@@ -503,6 +503,9 @@ kodyaz openapi ./openapi.json --json > operations.json
 - `q` — case-insensitive substring match on path, body, or headers.
 - `method` — case-insensitive HTTP method; invalid method tokens return `400`.
 - `limit` — `1`–`500`, default `100`.
+- `include_body` — `false` omits the `body` field from every record (ids,
+  headers, size, and signatures stay). Default `true`. The UI and MCP
+  `list_requests` use it so payloads are not transferred just to be discarded.
 
 Without query parameters the response shape is unchanged.
 
