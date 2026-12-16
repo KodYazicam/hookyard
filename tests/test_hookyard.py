@@ -325,6 +325,19 @@ def test_connected_peer_check_blocks_rebinding_to_metadata() -> None:
         _check_connected_peer(FakeSocket("not-an-ip"), False)  # type: ignore[arg-type]
 
 
+def test_https_replay_fails_cleanly_instead_of_raising() -> None:
+    # The HTTPS handler must build a real connection; nothing listens on port
+    # 1, so this has to report a normal replay failure instead of raising from
+    # the handler (HTTPSHandler has no _check_hostname on Python 3.10-3.12).
+    record = new_record("demo", "GET", "/hook", "", {}, "", "127.0.0.1")
+    assert replay(record, "https://127.0.0.1:1/hook", timeout=1) == {
+        "ok": False,
+        "status": 0,
+        "headers": {},
+        "body": "replay failed",
+    }
+
+
 def test_replay_returns_generic_failure_on_read_timeout() -> None:
     server = socket.socket()
     server.bind(("127.0.0.1", 0))
