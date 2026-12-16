@@ -1,0 +1,225 @@
+from __future__ import annotations
+
+import os
+
+from fastapi.testclient import TestClient
+
+from hookyard import share
+from hookyard.app import create_app
+from hookyard.cli import main as cli_main
+from hookyard.persist import JsonFileStore
+from hookyard.store import MemoryStore, new_record
+
+
+def _record(**overrides):  # type: ignore[no-untyped-def]
+    fields = {
+        "bin_id": "demo",
+        "method": "POST",
+        "path": "/webhook",
+        "query": "",
+        "headers": {
+            "content-type": "application/json",
+            "authorization": "Bearer topsecret",
+        },
+        "body": '{"hello": "world"}',
+        "remote": "127.0.0.1",
+        "signatures": {"github": True},
+    }
+    fields.update(overrides)
+    return new_record(**fields)
+
+
+def test_render_share_escapes_captured_content() -> None:
+    document = share.render_share(
+        '"><script>alert("bin")</script>',
+        [
+            _record(
+                path='/<img src=x onerror="alert(1)">',
+                query="a=<script>",
+                headers={"x-test": '"><script>alert(1)</script>'},
+                body='<script>alert("body")</script>',
+            )
+        ],
+        generated_at="2026-01-01T00:00:00Z",
+    )
+    assert "<script>" not in document
+    assert "<img" not in document
+    assert "&lt;script&gt;" in document
+    assert "2026-01-01T00:00:00Z" in document
+
+
+def test_render_share_redacts_sensitive_headers_by_default() -> None:
+    document = share.render_share(
+        "demo",
+        [
+            _record(
+                headers={
+                    "Authorization": "Bearer topsecret",
+                    "Cookie": "session=1",
+                    "Content-Type": "application/json",
+                }
+            )
+        ],
+    )
+    assert "topsecret" not in document
+    assert "session=1" not in document
+    assert share.REDACTED in document
+    assert "application/json" in document
+    assert "Credential headers are redacted" in document
+
+
+def test_render_share_can_include_sensitive_headers() -> None:
+    document = share.render_share(
+        "demo",
+        [_record(headers={"Authorization": "Bearer topsecret"})],
+        redact=False,
+    )
+    assert "Bearer topsecret" in document
+    assert "Sensitive headers are included" in document
+
+
+def test_render_share_lists_every_request_with_metadata() -> None:
+    document = share.render_share(
+        "demo",
+        [
+            _record(body="first payload", size=13),
+            _record(
+                method="GET",
+                path="/other",
+                signatures={"stripe": False},
+                remote="",
+                body="",
+            ),
+        ],
+    )
+    assert document.count('class="request"') == 2
+    assert "first payload" in document
+    assert "GET" in document
+    assert "/other" in document
+    assert "github: valid" in document
+    assert "stripe: invalid" in document
+    assert "13 bytes" in document
+    assert "unknown remote" in document
+    assert "2 requests" in document
+
+
+def test_render_share_tolerates_unpaired_surrogates(tmp_path) -> None:
+    document = share.render_share(
+        "demo",
+        [_record(body="bad\ud800", headers={"x-test": "\ud800"})],
+    )
+    assert "bad?" in document
+    path = tmp_path / "share.html"
+    share.write_share(path, "demo", [_record(body="bad\ud800")])
+    assert path.read_text(encoding="utf-8")
+
+
+def test_write_share_is_private(tmp_path) -> None:
+    path = tmp_path / "demo.html"
+    previous = os.umask(0o022)
+    try:
+        share.write_share(path, "demo", [_record()])
+    finally:
+        os.umask(previous)
+    assert path.stat().st_mode & 0o777 == 0o600
+    assert path.read_text(encoding="utf-8").startswith("<!doctype html>")
+
+
+def test_cli_share_requires_a_data_file(tmp_path, monkeypatch, capsys) -> None:
+    monkeypatch.delenv("HOOKYARD_DATA_FILE", raising=False)
+    output = tmp_path / "demo.html"
+    assert cli_main(["share", "demo", "-o", str(output)]) == 2
+    assert "data file is required" in capsys.readouterr().err
+
+
+def test_cli_share_writes_a_snapshot(tmp_path, capsys) -> None:
+    data_file = tmp_path / "store.json"
+    store = JsonFileStore(data_file)
+    store.add(_record())
+    output = tmp_path / "demo.html"
+
+    assert cli_main(["share", "demo", "-o", str(output), "--data-file", str(data_file)]) == 0
+    document = output.read_text(encoding="utf-8")
+    assert "topsecret" not in document
+    assert "shared demo (1 requests)" in capsys.readouterr().out
+
+    assert (
+        cli_main(
+            [
+                "share",
+                "demo",
+                "-o",
+                str(output),
+                "--data-file",
+                str(data_file),
+                "--include-sensitive",
+            ]
+        )
+        == 0
+    )
+    assert "topsecret" in output.read_text(encoding="utf-8")
+
+
+def test_cli_share_rejects_unknown_bin_and_bad_limit(tmp_path, capsys) -> None:
+    data_file = tmp_path / "store.json"
+    store = JsonFileStore(data_file)
+    store.add(_record())
+    output = tmp_path / "demo.html"
+
+    assert cli_main(["share", "nope", "-o", str(output), "--data-file", str(data_file)]) == 1
+    assert (
+        cli_main(
+            ["share", "demo", "-o", str(output), "--data-file", str(data_file), "--limit", "0"]
+        )
+        == 2
+    )
+    assert not output.exists()
+    assert "not found" in capsys.readouterr().err
+
+
+def test_share_endpoint_downloads_html() -> None:
+    store = MemoryStore()
+    store.add(_record())
+    client = TestClient(create_app(store=store))
+
+    response = client.get("/api/bins/demo/share")
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("text/html")
+    assert response.headers["content-disposition"] == 'attachment; filename="demo.html"'
+    assert response.headers["x-content-type-options"] == "nosniff"
+    assert "topsecret" not in response.text
+
+    included = client.get("/api/bins/demo/share?redact=false")
+    assert "topsecret" in included.text
+
+
+def test_share_endpoint_limit_and_errors() -> None:
+    store = MemoryStore()
+    store.add(_record(body="older"))
+    store.add(_record(body="newer"))
+    client = TestClient(create_app(store=store))
+
+    limited = client.get("/api/bins/demo/share?limit=1")
+    assert limited.status_code == 200
+    assert limited.text.count('class="request"') == 1
+    assert "newer" in limited.text
+    assert "older" not in limited.text
+
+    assert client.get("/api/bins/missing/share").status_code == 404
+    assert client.get("/api/bins/demo/share?limit=nope").status_code == 400
+    assert client.get("/api/bins/demo/share?limit=0").status_code == 400
+
+
+def test_share_endpoint_is_token_protected_and_sanitizes_the_filename() -> None:
+    store = MemoryStore()
+    store.ensure_bin('a"b')
+    store.add(_record(bin_id='a"b'))
+    client = TestClient(create_app(store=store, token="s3cret"))
+
+    assert client.get("/api/bins/a%22b/share").status_code == 401
+    response = client.get(
+        "/api/bins/a%22b/share",
+        headers={"Authorization": "Bearer s3cret"},
+    )
+    assert response.status_code == 200
+    assert response.headers["content-disposition"] == 'attachment; filename="a_b.html"'
