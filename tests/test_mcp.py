@@ -95,6 +95,7 @@ def test_server_registers_default_tools(
         "suggest_replay",
         "list_presets",
         "diff_requests",
+        "export_curl",
         "list_replay_audit",
         "pin_bin",
         "export_bin",
@@ -116,6 +117,7 @@ def test_replay_tool_is_opt_in(monkeypatch: pytest.MonkeyPatch) -> None:
         "suggest_replay",
         "list_presets",
         "diff_requests",
+        "export_curl",
         "list_replay_audit",
         "pin_bin",
         "export_bin",
@@ -153,6 +155,26 @@ def test_suggest_replay_truncates_example_body(monkeypatch: pytest.MonkeyPatch) 
     result = mcp.suggest_replay("demo", "abc")
     assert result["operation"]["body_truncated"] is True
     assert len(result["operation"]["body"]) == mcp.MAX_EXAMPLE_CHARS
+
+
+def test_export_curl_redacts_by_default(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls: list[str] = []
+
+    def fake_get(path: str) -> dict:
+        calls.append(path)
+        return {"curl": "curl --globoff --request POST http://127.0.0.1:3000/webhook"}
+
+    monkeypatch.setattr(mcp, "_get", fake_get)
+    assert mcp.export_curl("demo", "abc")["curl"].startswith("curl ")
+    assert calls == ["/api/bins/demo/abc/curl?redact=true"]
+
+    mcp.export_curl(
+        "demo",
+        "abc",
+        target="http://127.0.0.1:3000/hook",
+        include_sensitive_headers=True,
+    )
+    assert calls[-1] == ("/api/bins/demo/abc/curl?target=http%3A%2F%2F127.0.0.1%3A3000%2Fhook")
 
 
 def test_replay_request_is_disabled_by_default(monkeypatch: pytest.MonkeyPatch) -> None:
