@@ -19,9 +19,7 @@ def _spec() -> dict:
                     "operationId": "stripeWebhook",
                     "summary": "Stripe events",
                     "requestBody": {
-                        "content": {
-                            "application/json": {"example": {"event": "payment"}}
-                        }
+                        "content": {"application/json": {"example": {"event": "payment"}}}
                     },
                 }
             },
@@ -70,45 +68,29 @@ def test_delegates_hookyard_and_mcp(monkeypatch: pytest.MonkeyPatch) -> None:
     assert calls == [["--version"], ["--help"]]
 
 
-def test_openapi_json_output(
-    tmp_path, capsys: pytest.CaptureFixture[str]
-) -> None:
+def test_openapi_json_output(tmp_path, capsys: pytest.CaptureFixture[str]) -> None:
     path = _write_spec(tmp_path)
     assert umbrella.main(["openapi", str(path), "--json"]) == 0
     rows = json.loads(capsys.readouterr().out)
     by_id = {row["operation_id"]: row for row in rows}
     assert set(by_id) == {"stripeWebhook", "health"}
-    assert by_id["stripeWebhook"]["target"] == (
-        "http://127.0.0.1:3000/hooks/stripe"
-    )
+    assert by_id["stripeWebhook"]["target"] == ("http://127.0.0.1:3000/hooks/stripe")
     assert json.loads(by_id["stripeWebhook"]["body"]) == {"event": "payment"}
 
 
-def test_openapi_human_output_and_filters(
-    tmp_path, capsys: pytest.CaptureFixture[str]
-) -> None:
+def test_openapi_human_output_and_filters(tmp_path, capsys: pytest.CaptureFixture[str]) -> None:
     path = _write_spec(tmp_path)
-    assert (
-        umbrella.main(
-            ["openapi", str(path), "--operation", "stripeWebhook"]
-        )
-        == 0
-    )
+    assert umbrella.main(["openapi", str(path), "--operation", "stripeWebhook"]) == 0
     out = capsys.readouterr().out
     assert "POST /hooks/stripe" in out
     assert "target: http://127.0.0.1:3000/hooks/stripe" in out
     assert "body:" in out
 
-    assert (
-        umbrella.main(["openapi", str(path), "--operation", "missing"])
-        == 1
-    )
+    assert umbrella.main(["openapi", str(path), "--operation", "missing"]) == 1
     assert "no operation with id" in capsys.readouterr().err
 
 
-def test_openapi_base_url_override(
-    tmp_path, capsys: pytest.CaptureFixture[str]
-) -> None:
+def test_openapi_base_url_override(tmp_path, capsys: pytest.CaptureFixture[str]) -> None:
     path = _write_spec(tmp_path)
     assert (
         umbrella.main(
@@ -128,9 +110,7 @@ def test_openapi_base_url_override(
     assert rows[0]["target"] == "http://localhost:4000/api/health"
 
 
-def test_openapi_bad_spec(
-    tmp_path, capsys: pytest.CaptureFixture[str]
-) -> None:
+def test_openapi_bad_spec(tmp_path, capsys: pytest.CaptureFixture[str]) -> None:
     assert umbrella.main(["openapi", str(tmp_path / "missing.json")]) == 2
     assert "cannot read OpenAPI file" in capsys.readouterr().err
 

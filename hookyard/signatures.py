@@ -20,7 +20,12 @@ def verify_github(body: bytes, signature_header: str | None, secret: str) -> boo
     return _eq(expected, signature_header)
 
 
-def verify_stripe(body: bytes, signature_header: str | None, secret: str, tolerance: int = 300) -> bool:
+def verify_stripe(
+    body: bytes,
+    signature_header: str | None,
+    secret: str,
+    tolerance: int = 300,
+) -> bool:
     if not signature_header or not secret:
         return False
     timestamp = None
@@ -46,7 +51,13 @@ def verify_stripe(body: bytes, signature_header: str | None, secret: str, tolera
     return any(_eq(digest, signature) for signature in signatures)
 
 
-def verify_slack(body: bytes, timestamp: str | None, signature: str | None, secret: str, tolerance: int = 300) -> bool:
+def verify_slack(
+    body: bytes,
+    timestamp: str | None,
+    signature: str | None,
+    secret: str,
+    tolerance: int = 300,
+) -> bool:
     if not timestamp or not signature or not secret:
         return False
     try:
@@ -60,7 +71,12 @@ def verify_slack(body: bytes, timestamp: str | None, signature: str | None, secr
     return _eq(digest, signature)
 
 
-def verify_discord(body: bytes, signature: str | None, timestamp: str | None, public_key_hex: str) -> bool:
+def verify_discord(
+    body: bytes,
+    signature: str | None,
+    timestamp: str | None,
+    public_key_hex: str,
+) -> bool:
     """Ed25519 verification. Returns False when pynacl is missing or the key is invalid."""
     if not signature or not timestamp or not public_key_hex:
         return False
@@ -110,9 +126,7 @@ def sign_stripe(body: bytes, secret: str, timestamp: float | None = None) -> dic
     if not secret:
         raise ValueError(_MISSING_SECRET["stripe"])
     ts = str(int(timestamp if timestamp is not None else time.time()))
-    digest = hmac.new(
-        secret.encode(), f"{ts}.".encode() + body, hashlib.sha256
-    ).hexdigest()
+    digest = hmac.new(secret.encode(), f"{ts}.".encode() + body, hashlib.sha256).hexdigest()
     return {"Stripe-Signature": f"t={ts},v1={digest}"}
 
 

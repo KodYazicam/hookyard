@@ -28,9 +28,7 @@ def spec() -> dict:
                     "summary": "Stripe events",
                     "requestBody": {
                         "content": {
-                            "application/json": {
-                                "schema": {"$ref": "#/components/schemas/Event"}
-                            }
+                            "application/json": {"schema": {"$ref": "#/components/schemas/Event"}}
                         }
                     },
                 }
@@ -47,9 +45,7 @@ def spec() -> dict:
                         }
                     ],
                     "requestBody": {
-                        "content": {
-                            "application/json": {"example": {"hello": "world"}}
-                        }
+                        "content": {"application/json": {"example": {"hello": "world"}}}
                     },
                 }
             },
@@ -82,9 +78,7 @@ def spec() -> dict:
                 },
                 "Customer": {
                     "type": "object",
-                    "properties": {
-                        "email": {"type": "string", "format": "email"}
-                    },
+                    "properties": {"email": {"type": "string", "format": "email"}},
                 },
             }
         },
@@ -179,9 +173,7 @@ def test_operations_extract_targets_and_example_bodies() -> None:
     assert body["tags"] == ["string"]
     assert body["customer"]["email"] == "user@example.com"
 
-    assert by_id["providerWebhook"].target == (
-        "https://api.example.com/v1/webhooks/github/events"
-    )
+    assert by_id["providerWebhook"].target == ("https://api.example.com/v1/webhooks/github/events")
     assert json.loads(by_id["providerWebhook"].body or "{}") == {"hello": "world"}
     assert by_id["uploadFile"].target == "https://api.example.com/v1/files/a%20b%2Fc"
     assert by_id["health"].target == "https://api.example.com/v1/health"
@@ -199,9 +191,7 @@ def test_operations_respect_server_precedence_and_base_url() -> None:
         operation.operation_id: operation
         for operation in operations(doc, "http://localhost:3000/api")
     }
-    assert overridden["stripeWebhook"].target == (
-        "http://localhost:3000/api/webhooks/stripe"
-    )
+    assert overridden["stripeWebhook"].target == ("http://localhost:3000/api/webhooks/stripe")
 
 
 def test_operations_expand_server_variables() -> None:
@@ -262,18 +252,14 @@ def test_schema_examples_reuse_a_ref_for_sibling_properties() -> None:
 
 def test_match_operation_literal_templated_and_method() -> None:
     found = operations(spec())
-    assert match_operation(found, "post", "/webhooks/stripe").operation_id == (
-        "stripeWebhook"
-    )
-    assert match_operation(found, "POST", "/webhooks/stripe/").operation_id == (
-        "stripeWebhook"
-    )
+    assert match_operation(found, "post", "/webhooks/stripe").operation_id == ("stripeWebhook")
+    assert match_operation(found, "POST", "/webhooks/stripe/").operation_id == ("stripeWebhook")
     assert match_operation(found, "post", "/webhooks/github/events").operation_id == (
         "providerWebhook"
     )
-    assert match_operation(
-        found, "POST", "/webhooks/github/events?attempt=2"
-    ).operation_id == ("providerWebhook")
+    assert match_operation(found, "POST", "/webhooks/github/events?attempt=2").operation_id == (
+        "providerWebhook"
+    )
     assert match_operation(found, "get", "/webhooks/stripe") is None
     assert match_operation(found, "post", "/webhooks/stripe/extra") is None
     assert match_operation(found, "post", "/nope") is None
