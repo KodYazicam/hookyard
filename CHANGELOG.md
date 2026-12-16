@@ -5,7 +5,10 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [1.3.0] - 2026-12-16
+
+Bins can now move between machines through the inspector itself, and
+malformed or hostile input can no longer crash the API.
 
 ### Added
 
@@ -13,6 +16,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   portable archive through the running inspector (no data-file access),
   with `?rename=true` to resolve a name conflict. The UI gains **Export**
   and **Import** actions built on them.
+  ([#105](https://github.com/KodYazicam/hookyard/pull/105), closes
+  [#104](https://github.com/KodYazicam/hookyard/issues/104))
 
 ### Fixed
 
@@ -23,10 +28,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the normal failed-replay result, a malformed `--openapi-base-url` exits `2`
   (a malformed server URL in a spec just yields no target), and overflowing
   retention numbers raise `ValueError`.
+  ([#101](https://github.com/KodYazicam/hookyard/pull/101), closes
+  [#100](https://github.com/KodYazicam/hookyard/issues/100))
 - API responses no longer return 500 when a stored payload contains an
   unpaired surrogate (a hand-edited data file or an imported archive): only
   the characters UTF-8 cannot encode are replaced, everything else is sent
   unchanged.
+  ([#103](https://github.com/KodYazicam/hookyard/pull/103), closes
+  [#102](https://github.com/KodYazicam/hookyard/issues/102))
+
+### Pull requests
+
+- [#101 - fix: fail cleanly on malformed input instead of crashing](https://github.com/KodYazicam/hookyard/pull/101)
+- [#103 - fix: keep unpaired surrogates from breaking API responses](https://github.com/KodYazicam/hookyard/pull/103)
+- [#105 - feat: move bins through the inspector API and UI](https://github.com/KodYazicam/hookyard/pull/105)
+
+**Full changelog:** [v1.2.0...v1.3.0](https://github.com/KodYazicam/hookyard/compare/v1.2.0...v1.3.0)
 
 ## [1.2.0] - 2026-12-16
 
