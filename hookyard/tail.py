@@ -7,8 +7,11 @@ it starts, oldest first.
 
 from __future__ import annotations
 
+import http.client
 import json
+import math
 import time
+from collections import deque
 from collections.abc import Callable
 from typing import Any
 from urllib.error import HTTPError, URLError
@@ -37,6 +40,8 @@ def normalize_url(raw: str) -> str:
         raise TailError("URL is empty")
     try:
         parts = urlsplit(value)
+        # Accessing .port validates a numeric, in-range port.
+        _ = parts.port
     except ValueError as error:
         raise TailError(f"invalid URL: {error}") from error
     if parts.scheme not in {"http", "https"} or not parts.netloc:
@@ -78,7 +83,7 @@ def fetch_requests(
         raise TailError(f"hookyard returned HTTP {error.code}: {detail}") from error
     except URLError as error:
         raise TailError(f"cannot reach hookyard at {url} ({error.reason})") from error
-    except OSError as error:
+    except (OSError, http.client.HTTPException, ValueError) as error:
         raise TailError(f"cannot reach hookyard at {url} ({error})") from error
     if len(payload) > MAX_RESPONSE_BYTES:
         raise TailError("hookyard response is too large")
@@ -123,6 +128,28 @@ def format_request(row: dict[str, Any], *, include_body: bool) -> str:
     return line
 
 
+class _RecentIds:
+    """Ids still inside the API's newest-N window.
+
+    The API never returns more than ``REQUEST_LIMIT`` rows, so an id that
+    fell out of this window cannot reappear. Bounding it keeps a tail that
+    runs for days from growing one set entry per captured request.
+    """
+
+    def __init__(self, limit: int = REQUEST_LIMIT) -> None:
+        self._order: deque[str] = deque(maxlen=limit)
+        self._seen: set[str] = set()
+
+    def add(self, ident: str) -> None:
+        if len(self._order) == self._order.maxlen:
+            self._seen.discard(self._order[0])
+        self._order.append(ident)
+        self._seen.add(ident)
+
+    def __contains__(self, ident: object) -> bool:
+        return ident in self._seen
+
+
 def follow(
     bin_id: str,
     *,
@@ -141,12 +168,14 @@ def follow(
     Raises :class:`TailError` for a bad URL or a failed API call, and lets
     ``KeyboardInterrupt`` propagate so the CLI can exit quietly.
     """
-    if interval < MIN_INTERVAL:
+    if not math.isfinite(interval) or interval < MIN_INTERVAL:
         raise TailError(f"interval must be >= {MIN_INTERVAL}")
     base = normalize_url(url)
     write = output or (lambda line: print(line, flush=True))
     # Everything already in the bin is history: start at "now".
-    seen = {row["id"] for row in fetch(base, bin_id, token, include_body=include_body)}
+    seen = _RecentIds()
+    for row in fetch(base, bin_id, token, include_body=include_body):
+        seen.add(row["id"])
     while True:
         rows = fetch(base, bin_id, token, include_body=include_body)
         for row in reversed(rows):

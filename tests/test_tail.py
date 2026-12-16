@@ -28,6 +28,8 @@ def test_normalize_url_strips_a_trailing_slash() -> None:
         "http://user:pass@127.0.0.1:4242",
         "http://127.0.0.1:4242?token=leak",
         "http://127.0.0.1:4242#fragment",
+        "http://127.0.0.1:notaport",
+        "http://127.0.0.1:99999",
     ],
 )
 def test_normalize_url_rejects_unsafe_values(url: str) -> None:
@@ -160,9 +162,19 @@ def test_follow_polls_until_interrupted() -> None:
     assert "new" in lines[0]
 
 
-def test_follow_rejects_a_tiny_interval() -> None:
+@pytest.mark.parametrize("interval", [0.01, float("nan"), float("inf")])
+def test_follow_rejects_a_bad_interval(interval: float) -> None:
     with pytest.raises(tail.TailError, match="interval"):
-        tail.follow("demo", interval=0.01, once=True)
+        tail.follow("demo", interval=interval, once=True)
+
+
+def test_recent_ids_stays_bounded() -> None:
+    seen = tail._RecentIds(limit=2)
+    for ident in ("a", "b", "c"):
+        seen.add(ident)
+    assert "a" not in seen
+    assert "b" in seen
+    assert "c" in seen
 
 
 def test_format_request_includes_the_body_and_tolerates_surrogates() -> None:
