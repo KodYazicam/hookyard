@@ -125,6 +125,28 @@ def _bearer_credentials(header: str) -> str | None:
     return parts[1].strip()
 
 
+def _origin_allowed(origin: str | None, host: str) -> bool:
+    """Whether a browser WebSocket origin matches the inspector's host.
+
+    WebSockets are not subject to CORS, so without this check any page could
+    connect to the live feed and read captured webhooks. A missing Origin is
+    allowed: non-browser clients (scripts, MCP clients) do not send one, and
+    only browsers can be tricked into opening a cross-site socket. The
+    X-Forwarded-Host fallback keeps the UI working behind a reverse proxy that
+    rewrites Host.
+    """
+    if origin is None:
+        return True
+    try:
+        parts = urlparse(origin)
+    except ValueError:
+        return False
+    if parts.scheme not in {"http", "https"} or not parts.netloc:
+        return False
+    expected = (host.split(",", 1)[0] or "").strip().lower()
+    return bool(expected) and parts.netloc.lower() == expected
+
+
 def _token_ok(request: Request, token: str | None) -> bool:
     if not token:
         return True
@@ -509,6 +531,11 @@ def create_app(
 
     @app.websocket("/ws")
     async def ws_feed(ws: WebSocket) -> None:
+        host = ws.headers.get("x-forwarded-host") or ws.headers.get("host", "")
+        if not _origin_allowed(ws.headers.get("origin"), host):
+            # Policy rejection: the UI reconnects only for other close codes.
+            await ws.close(code=1008)
+            return
         if token:
             credentials = _bearer_credentials(ws.headers.get("authorization", ""))
             query_token = ws.query_params.get("token") or ""

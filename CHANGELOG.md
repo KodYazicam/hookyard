@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The live WebSocket feed rejects a browser `Origin` that does not match
+  `Host` (or `X-Forwarded-Host` behind a reverse proxy). WebSockets bypass
+  CORS, so a page on any other origin could previously open `/ws` and read
+  every captured request. Non-browser clients that send no `Origin` still
+  connect, and token auth is unchanged.
+  ([#133](https://github.com/KodYazicam/hookyard/issues/133))
 - Replay no longer forwards captured credential headers (`Authorization`,
   `Cookie`, `X-Api-Key`, `X-Auth-Token`) to a redirect target on another
   origin. urllib copies every header into the redirected request, so a target
