@@ -49,3 +49,12 @@ pre {
 .sig.ok { color: var(--ok); }
 .sig.bad { color: var(--bad); }
 .meta { color: var(--muted); margin-bottom: 12px; }
+.error { color: var(--bad); }
+.small { padding: 2px 8px; font-size: 12px; }
+@media (max-width: 760px) {
+  header { flex-direction: column; align-items: flex-start; gap: 12px; }
+  header .row { flex-wrap: wrap; }
+  main { grid-template-columns: 1fr; height: auto; }
+  aside { border-right: 0; border-bottom: 1px solid var(--line); }
+  #detail { padding: 14px; }
+}
