@@ -144,7 +144,7 @@ def create_app(
         bin_id = (payload or {}).get("id")
         if bin_id is not None and not isinstance(bin_id, str):
             return JSONResponse({"error": "id must be a string"}, status_code=400)
-        if bin_id and not BIN_ID_RE.match(bin_id):
+        if bin_id and not BIN_ID_RE.fullmatch(bin_id):
             return JSONResponse({"error": "id must match [A-Za-z0-9._-]{1,64}"}, status_code=400)
         return JSONResponse({"id": store.create_bin(bin_id)})
 
@@ -370,7 +370,7 @@ def create_app(
         methods=["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"],
     )
     async def catch(bin_id: str, request: Request, path: str = "") -> Response:
-        if not BIN_ID_RE.match(bin_id):
+        if not BIN_ID_RE.fullmatch(bin_id):
             return JSONResponse({"error": "invalid bin id"}, status_code=400)
         chunks: list[bytes] = []
         total = 0
