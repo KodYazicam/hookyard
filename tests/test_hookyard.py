@@ -642,6 +642,44 @@ def test_api_can_omit_request_bodies() -> None:
     assert client.get("/api/bins/demo", params={"include_body": "maybe"}).status_code == 422
 
 
+def test_api_builds_curl_for_a_captured_request() -> None:
+    client = TestClient(create_app())
+    posted = client.post(
+        "/b/demo/hook?x=1",
+        content=b"hello",
+        headers={"content-type": "text/plain", "authorization": "Bearer secret"},
+    )
+    request_id = posted.json()["id"]
+
+    response = client.get(f"/api/bins/demo/{request_id}/curl")
+    assert response.status_code == 200
+    command = response.json()["curl"]
+    assert command.startswith("curl --globoff --request POST ")
+    assert "http://127.0.0.1:3000/webhook" in command
+    assert "authorization: Bearer secret" in command
+    assert "--data-raw hello" in command
+
+    redacted = client.get(f"/api/bins/demo/{request_id}/curl", params={"redact": "true"})
+    assert "Bearer secret" not in redacted.json()["curl"]
+    assert "authorization: [redacted]" in redacted.json()["curl"]
+
+    custom = client.get(
+        f"/api/bins/demo/{request_id}/curl",
+        params={"target": "http://localhost:9000/hook"},
+    )
+    assert "http://localhost:9000/hook" in custom.json()["curl"]
+
+    for target in ("file:///etc/passwd", "not-a-url", "http://[::1", "x" * 4097):
+        assert (
+            client.get(
+                f"/api/bins/demo/{request_id}/curl",
+                params={"target": target},
+            ).status_code
+            == 400
+        )
+    assert client.get("/api/bins/demo/nope/curl").status_code == 404
+
+
 def test_token_protects_ui_not_catch() -> None:
     app = create_app(token="s3cret")
     client = TestClient(app)
