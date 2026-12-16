@@ -549,7 +549,8 @@ def create_app(
         )
         store.add(record)
         await hub.broadcast({"type": "request", "record": record.to_dict()})
-        if request.headers.get("content-type", "").startswith("application/json"):
+        media_type = request.headers.get("content-type", "").split(";", 1)[0].strip().lower()
+        if media_type == "application/json":
             try:
                 parsed = json.loads(record.body)
                 if isinstance(parsed, dict):

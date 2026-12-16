@@ -151,7 +151,7 @@ def test_cli_share_writes_a_snapshot(tmp_path, capsys) -> None:
     assert cli_main(["share", "demo", "-o", str(output), "--data-file", str(data_file)]) == 0
     document = output.read_text(encoding="utf-8")
     assert "topsecret" not in document
-    assert "shared demo (1 requests)" in capsys.readouterr().out
+    assert "shared demo (1 request)" in capsys.readouterr().out
 
     assert (
         cli_main(
