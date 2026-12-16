@@ -305,3 +305,36 @@ def test_export_reports_a_corrupt_data_file(tmp_path, capsys) -> None:
     assert cli_main(["export", "demo", "-o", str(output), "--data-file", str(path)]) == 2
     assert "invalid JSON" in capsys.readouterr().err
     assert not output.exists()
+
+
+def test_archive_with_an_overflowing_created_at_fails_cleanly(tmp_path) -> None:
+    path = tmp_path / "archive.json"
+    path.write_text(
+        json.dumps(
+            {
+                "version": 1,
+                "bin": "demo",
+                "requests": [
+                    {
+                        "id": "abc",
+                        "method": "POST",
+                        "path": "/hook",
+                        "headers": {},
+                        "body": "",
+                        "created_at": 10**400,
+                        "size": 0,
+                    }
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    with pytest.raises(archive.ArchiveError, match="created_at"):
+        archive.load_archive(path)
+
+
+def test_deeply_nested_archive_fails_cleanly(tmp_path) -> None:
+    path = tmp_path / "archive.json"
+    path.write_text("[" * 100000 + "]" * 100000, encoding="utf-8")
+    with pytest.raises(archive.ArchiveError, match="nested too deeply"):
+        archive.load_archive(path)

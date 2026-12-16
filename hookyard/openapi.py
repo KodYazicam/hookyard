@@ -152,7 +152,12 @@ def _target(
 
 
 def _join(base: str, path: str) -> str | None:
-    parts = urlsplit(base)
+    try:
+        parts = urlsplit(base)
+    except ValueError:
+        # A malformed server URL (for example an unbalanced IPv6 bracket)
+        # cannot address anything; behave like a non-http server.
+        return None
     if parts.scheme not in {"http", "https"} or not parts.netloc:
         return None
     base_path = parts.path.rstrip("/")
@@ -180,7 +185,11 @@ def _server_url(doc: dict[str, Any], item: dict[str, Any], operation: dict[str, 
                     lambda match, variables=variables: _server_variable(variables, match.group(1)),
                     url,
                 )
-            parts = urlsplit(url)
+            try:
+                parts = urlsplit(url)
+            except ValueError:
+                # Malformed server URLs are skipped like non-http ones.
+                continue
             if parts.scheme in {"http", "https"} and parts.netloc:
                 return url
         return None
