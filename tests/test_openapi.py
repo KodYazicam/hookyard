@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import sys
 
 import pytest
 from fastapi.testclient import TestClient
@@ -120,6 +121,41 @@ def test_load_spec_rejects_bad_documents(tmp_path, payload: str, message: str) -
 def test_load_spec_missing_file(tmp_path) -> None:
     with pytest.raises(ValueError, match="cannot read OpenAPI file"):
         load_spec(tmp_path / "missing.json")
+
+
+def test_load_spec_reads_yaml(tmp_path) -> None:
+    path = tmp_path / "spec.yaml"
+    path.write_text(
+        """
+openapi: "3.1.0"
+info:
+  title: Shop
+  version: "1.0.0"
+paths:
+  /health:
+    get:
+      operationId: health
+""",
+        encoding="utf-8",
+    )
+    doc = load_spec(path)
+    assert doc["openapi"] == "3.1.0"
+    assert [operation.operation_id for operation in operations(doc)] == ["health"]
+
+
+def test_load_spec_reports_invalid_yaml(tmp_path) -> None:
+    path = tmp_path / "spec.yml"
+    path.write_text("openapi: [unclosed", encoding="utf-8")
+    with pytest.raises(ValueError, match="not valid YAML"):
+        load_spec(path)
+
+
+def test_load_spec_explains_missing_yaml_support(tmp_path, monkeypatch) -> None:
+    path = tmp_path / "spec.yaml"
+    path.write_text("openapi: '3.1.0'", encoding="utf-8")
+    monkeypatch.setitem(sys.modules, "yaml", None)
+    with pytest.raises(ValueError, match="hookyard\\[yaml\\]"):
+        load_spec(path)
 
 
 def test_operations_extract_targets_and_example_bodies() -> None:
