@@ -179,6 +179,9 @@ async function show(id) {
     <h2></h2>
     <p class="meta"></p>
     <div class="sigs">${sigs}</div>
+    <div class="row">
+      <button id="delete-request" class="ghost small" type="button">Delete request</button>
+    </div>
     <h3>Compare</h3>
     <div class="row">
       <select id="diff-target" aria-label="Compare with request" style="flex:1"></select>
@@ -209,6 +212,21 @@ async function show(id) {
   detailEl.querySelector(".body").textContent = item.pretty || item.body || "";
   renderPresets();
   renderDiffOptions(id);
+  document.getElementById("delete-request").onclick = async () => {
+    if (!window.confirm(`Delete request ${id}? This cannot be undone.`)) return;
+    try {
+      const res = await fetch(
+        `/api/bins/${encodeURIComponent(binId())}/${encodeURIComponent(id)}`,
+        { method: "DELETE", headers: authHeaders() },
+      );
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      resetDetail();
+      await loadBin();
+    } catch (error) {
+      emptyEl.hidden = false;
+      emptyEl.textContent = `Cannot delete this request: ${error.message}`;
+    }
+  };
   document.getElementById("replay").onclick = async () => {
     const out = document.getElementById("replay-out");
     const target = document.getElementById("target").value;

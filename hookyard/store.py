@@ -174,6 +174,21 @@ class MemoryStore:
             self._bins[bin_id] = []
             return n
 
+    def delete(self, bin_id: str, request_id: str) -> bool:
+        """Remove one captured request. Returns True when it existed.
+
+        The bin itself (and any pin on it) is kept, like clear().
+        """
+        with self._lock:
+            bucket = self._bins.get(bin_id)
+            if not bucket:
+                return False
+            for index, item in enumerate(bucket):
+                if item.id == request_id:
+                    del bucket[index]
+                    return True
+            return False
+
     def _prune_candidates(self, now: float | None = None) -> list[str]:
         if self.max_bins is None and self.max_age_days is None:
             return []
