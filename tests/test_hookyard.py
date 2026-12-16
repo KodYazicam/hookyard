@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import base64
 import hashlib
 import hmac
@@ -9,6 +10,7 @@ import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+import httpx
 import pytest
 from fastapi import WebSocketDisconnect
 from fastapi.testclient import TestClient
@@ -18,6 +20,7 @@ from hookyard.signatures import verify_github, verify_stripe, verify_slack, veri
 from hookyard.persist import JsonFileStore
 from hookyard.store import MemoryStore, new_record
 from hookyard.replay import (
+    MAX_RESPONSE_BODY,
     _check_connected_peer,
     host_allowed,
     pretty_json,
@@ -230,6 +233,77 @@ def test_replay_succeeds_on_loopback_and_ignores_environment_proxies(
         assert result["ok"] is True
         assert result["status"] == 200
         assert result["body"] == "echo:ping"
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def test_replay_does_not_block_the_event_loop() -> None:
+    class Slow(BaseHTTPRequestHandler):
+        def do_POST(self) -> None:
+            time.sleep(0.5)
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(b"slow-ok")
+
+        def log_message(self, *args: object) -> None:
+            return
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Slow)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+
+        async def scenario() -> float:
+            app = create_app()
+            transport = httpx.ASGITransport(app=app)
+            async with httpx.AsyncClient(
+                transport=transport, base_url="http://test"
+            ) as client:
+                caught = await client.post("/b/demo", content=b"{}")
+                request_id = caught.json()["id"]
+                task = asyncio.create_task(
+                    client.post(
+                        f"/api/bins/demo/{request_id}/replay",
+                        json={"target": f"http://127.0.0.1:{server.server_port}/hook"},
+                    )
+                )
+                started = time.monotonic()
+                await asyncio.sleep(0.1)
+                slept = time.monotonic() - started
+                replayed = await task
+                assert replayed.status_code == 200
+                return slept
+
+        # A blocking replay would hold the loop and stretch the 0.1 s sleep to
+        # the full 0.5 s target delay.
+        assert asyncio.run(scenario()) < 0.3
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def test_replay_caps_the_response_body() -> None:
+    class Big(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            self.send_response(200 if self.path == "/ok" else 500)
+            self.end_headers()
+            self.wfile.write(b"x" * (MAX_RESPONSE_BODY + 5_000))
+
+        def log_message(self, *args: object) -> None:
+            return
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Big)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        record = new_record("demo", "GET", "/", "", {}, "", "127.0.0.1")
+        base = f"http://127.0.0.1:{server.server_port}"
+        ok = replay(record, f"{base}/ok")
+        assert ok["ok"] is True
+        assert len(ok["body"]) == MAX_RESPONSE_BODY
+        failed = replay(record, f"{base}/fail")
+        assert failed["ok"] is False
+        assert failed["status"] == 500
+        assert len(failed["body"]) == MAX_RESPONSE_BODY
     finally:
         server.shutdown()
         server.server_close()
