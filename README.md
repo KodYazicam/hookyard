@@ -267,6 +267,7 @@ hookyard **resolves DNS** and checks every address:
 - `172.32.0.0/8` is **public** and blocked (hostname prefix `172.` is not trusted)
 - link-local, unspecified (`0.0.0.0`), multicast, reserved — blocked
 - `169.254.169.254` and GCP metadata hostnames — blocked **even with** `--allow-remote-replay`
+- IPv4-mapped IPv6, and the IPv4 address embedded in 6to4 (`2002::/16`) or Teredo (`2001::/32`), are classified by the address they really reach
 
 `--allow-remote-replay` only unlocks public unicast IPs. Hop-by-hop headers (`Host`, `Content-Length`, `Connection`, …) are stripped. The address of the socket that was actually connected is checked too (before TLS), so a DNS-rebinding host cannot slip past the resolution-time check, and environment proxies are ignored for replay. Replay response bodies are capped at 64 KB.
 
@@ -459,7 +460,7 @@ hookyard --host 127.0.0.1 --port 4242 \
 --hmac-header           header that carries it (default x-signature; Shopify: x-shopify-hmac-sha256)
 --allow-remote-replay
 --data-file PATH         persist bins as JSON (or HOOKYARD_DATA_FILE)
---openapi PATH           OpenAPI 3 JSON spec for replay target suggestions (or HOOKYARD_OPENAPI)
+--openapi PATH           OpenAPI 3 JSON or YAML spec for replay target suggestions (or HOOKYARD_OPENAPI)
 --openapi-base-url URL   override spec servers, e.g. http://127.0.0.1:3000 (or HOOKYARD_OPENAPI_BASE_URL)
 --replay-presets PATH    named replay targets + signing providers (or HOOKYARD_REPLAY_PRESETS)
 --replay-rate-limit N    max replay attempts per minute (or HOOKYARD_REPLAY_RATE_LIMIT; default 10)
