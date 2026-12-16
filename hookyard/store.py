@@ -71,6 +71,7 @@ class MemoryStore:
         self.configure_retention(max_bins=max_bins, max_age_days=max_age_days)
         self._lock = threading.Lock()
         self._bins: dict[str, list[RequestRecord]] = {}
+        self._pinned: set[str] = set()
         self._listeners: list[Listener] = []
 
     def configure_retention(
@@ -91,6 +92,32 @@ class MemoryStore:
     def bins(self) -> list[str]:
         with self._lock:
             return sorted(self._bins)
+
+    def pin(self, bin_id: str) -> bool:
+        """Protect a bin from retention. Returns True when newly pinned."""
+        with self._lock:
+            if bin_id not in self._bins:
+                raise KeyError(bin_id)
+            if bin_id in self._pinned:
+                return False
+            self._pinned.add(bin_id)
+            return True
+
+    def unpin(self, bin_id: str) -> bool:
+        """Drop a pin. Returns True when the bin was pinned."""
+        with self._lock:
+            if bin_id not in self._pinned:
+                return False
+            self._pinned.remove(bin_id)
+            return True
+
+    def is_pinned(self, bin_id: str) -> bool:
+        with self._lock:
+            return bin_id in self._pinned
+
+    def pinned_bins(self) -> list[str]:
+        with self._lock:
+            return sorted(self._pinned)
 
     def add(self, record: RequestRecord) -> RequestRecord:
         with self._lock:
@@ -149,6 +176,8 @@ class MemoryStore:
         if self.max_age_days is not None:
             cutoff = current - self.max_age_days * 86_400.0
             for bin_id, records in self._bins.items():
+                if bin_id in self._pinned:
+                    continue
                 activity = _last_activity(records)
                 if activity is not None and activity < cutoff:
                     removed.append(bin_id)
@@ -161,9 +190,15 @@ class MemoryStore:
         }
         if self.max_bins is not None and len(remaining) > self.max_bins:
             # Empty bins have no activity; drop them before data-bearing bins,
-            # then remove the least recently active data bins.
+            # then remove the least recently active data bins. Pinned bins are
+            # never candidates: they still count toward max_bins, so pinning
+            # can leave fewer slots for the rest.
             candidates = sorted(
-                remaining.items(),
+                (
+                    (bin_id, records)
+                    for bin_id, records in remaining.items()
+                    if bin_id not in self._pinned
+                ),
                 key=lambda item: (
                     _last_activity(item[1]) is not None,
                     _last_activity(item[1]) or 0.0,

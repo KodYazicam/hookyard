@@ -13,7 +13,7 @@ def build_parser() -> argparse.ArgumentParser:
         prog="hookyard",
         description="Local webhook inspector. Catch, inspect, verify, replay.",
         epilog=(
-            "Commands: hookyard mcp, export, import, prune. "
+            "Commands: hookyard mcp, export, import, prune, pin. "
             "MCP server: hookyard mcp (install with: pip install \"hookyard[mcp]\")"
         ),
     )
@@ -243,6 +243,58 @@ def _prune_command(argv: list[str]) -> int:
         print(f"{action} {_bin_count(len(removed))}: {', '.join(removed)}")
     else:
         print(f"{action} 0 bins")
+    if result["pinned"]:
+        print(f"pinned (never pruned): {', '.join(result['pinned'])}")
+    return 0
+
+
+def _pin_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="hookyard pin",
+        description="Pin a bin so the retention policy never removes it.",
+    )
+    parser.add_argument(
+        "--data-file",
+        default=os.environ.get("HOOKYARD_DATA_FILE", ""),
+        help="data file holding the bin (or HOOKYARD_DATA_FILE)",
+    )
+    parser.add_argument("bin", help="bin id to pin")
+    parser.add_argument(
+        "--unpin",
+        action="store_true",
+        help="remove the pin instead of adding it",
+    )
+    return parser
+
+
+def _pin_command(argv: list[str]) -> int:
+    args = _pin_parser().parse_args(argv)
+    if not args.data_file:
+        print(
+            "error: a data file is required; pass --data-file or HOOKYARD_DATA_FILE",
+            file=sys.stderr,
+        )
+        return 2
+
+    from .persist import JsonFileStore
+
+    try:
+        store = JsonFileStore(args.data_file)
+    except ValueError as error:
+        print(f"error: {error}", file=sys.stderr)
+        return 2
+    if args.bin not in store.bins():
+        print(
+            f"error: bin {args.bin!r} not found in {args.data_file}",
+            file=sys.stderr,
+        )
+        return 1
+    if args.unpin:
+        store.unpin(args.bin)
+        print(f"unpinned {args.bin}")
+    else:
+        store.pin(args.bin)
+        print(f"pinned {args.bin}")
     return 0
 
 
@@ -256,6 +308,8 @@ def main(argv: list[str] | None = None) -> int:
         return _archive_command(raw[0], raw[1:])
     if raw and raw[0] == "prune":
         return _prune_command(raw[1:])
+    if raw and raw[0] == "pin":
+        return _pin_command(raw[1:])
 
     parser = build_parser()
     args = parser.parse_args(argv)
