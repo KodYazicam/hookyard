@@ -18,6 +18,14 @@ server matches the release.
 
 Related: [#124 - fix: keep oversized signature timestamps from crashing capture](https://github.com/KodYazicam/hookyard/pull/124), [#126 - test: run the HTTPS replay connect test on Python 3.10](https://github.com/KodYazicam/hookyard/pull/126), [#128 - fix: keep the token on its origin in the MCP and tail clients](https://github.com/KodYazicam/hookyard/pull/128), [#130 - fix: keep __version__ in sync with the released version](https://github.com/KodYazicam/hookyard/pull/130), [#132 - fix: keep replay credentials on their origin](https://github.com/KodYazicam/hookyard/pull/132), [#134 - fix: reject cross-origin live feed connections](https://github.com/KodYazicam/hookyard/pull/134).
 
+### Added
+
+- Bins can be removed entirely, not just cleared:
+  `DELETE /api/bins/{id}?purge=true`, the UI **Remove** button, MCP
+  `purge_bin`, and `hookyard purge <bin>` delete the bin and its pin while
+  plain `DELETE` keeps the documented clear behaviour.
+  ([#137](https://github.com/KodYazicam/hookyard/issues/137))
+
 ### Fixed
 
 - The live WebSocket feed rejects a browser `Origin` that does not match
