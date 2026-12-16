@@ -17,7 +17,7 @@ Closes #
 ## Checklist
 
 - [ ] Tests cover the change (or the change is documentation-only)
-- [ ] `npm test` / `pytest` passes locally
+- [ ] `pytest`, `ruff check .`, and `ruff format --check .` pass locally
 - [ ] README or docs updated if behaviour changed
 - [ ] No secrets, tokens, or personal data added
 - [ ] License and attribution unchanged

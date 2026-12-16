@@ -51,7 +51,7 @@ body:
     attributes:
       label: Environment
       description: OS, runtime version, and install method.
-      placeholder: "Ubuntu 24.04 · Node 22 · npm global install"
+      placeholder: "Ubuntu 24.04 · Python 3.12 · pip install -e ."
     validations:
       required: true
 
