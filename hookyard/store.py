@@ -43,6 +43,8 @@ def _validate_max_bins(value: int | None) -> int | None:
 
 def _as_finite_float(value: int | float) -> float | None:
     """Convert to a finite float, or None when the value cannot be represented."""
+    if isinstance(value, bool):
+        return None
     try:
         number = float(value)
     except OverflowError:
