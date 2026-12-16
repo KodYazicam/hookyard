@@ -26,6 +26,16 @@ def _record(
     )
 
 
+def test_deeply_nested_json_falls_back_to_text() -> None:
+    depth = 2_000
+    deep = "[" * depth + "]" * depth
+    result = diff_requests(_record(body=deep), _record(body="plain"))
+    body = result["changes"]["body"]
+    assert body["left_format"] == "text"
+    assert body["right_format"] == "text"
+    assert deep in body["unified"]
+
+
 def test_identical_requests_are_same() -> None:
     left = _record()
     right = _record()
