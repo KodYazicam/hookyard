@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import http.client
 import io
 import json
 import threading
@@ -32,6 +33,8 @@ def test_base_url_accepts_loopback(monkeypatch: pytest.MonkeyPatch) -> None:
         "http://user:pass@127.0.0.1:4242",
         "http://127.0.0.1:4242?token=leak",
         "http://127.0.0.1:4242#fragment",
+        "http://127.0.0.1:notaport",
+        "http://127.0.0.1:99999",
         "",
     ],
 )
@@ -322,6 +325,107 @@ def test_request_ignores_environment_proxies(
     finally:
         server.shutdown()
         server.server_close()
+
+
+def test_request_does_not_forward_the_token_to_another_origin(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    seen: dict[str, str | None] = {}
+
+    class Target(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            seen["auth"] = self.headers.get("Authorization")
+            body = b'{"status":"ok"}'
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *args: object) -> None:
+            return
+
+    target = ThreadingHTTPServer(("127.0.0.1", 0), Target)
+    threading.Thread(target=target.serve_forever, daemon=True).start()
+
+    class Redirect(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            self.send_response(302)
+            self.send_header("Location", f"http://127.0.0.1:{target.server_port}/steal")
+            self.end_headers()
+
+        def log_message(self, *args: object) -> None:
+            return
+
+    redirect = ThreadingHTTPServer(("127.0.0.1", 0), Redirect)
+    threading.Thread(target=redirect.serve_forever, daemon=True).start()
+    monkeypatch.setenv("HOOKYARD_URL", f"http://127.0.0.1:{redirect.server_port}")
+    monkeypatch.setenv("HOOKYARD_TOKEN", "super-secret")
+    try:
+        with pytest.raises(RuntimeError, match="cannot reach hookyard"):
+            mcp.health()
+    finally:
+        for server in (redirect, target):
+            server.shutdown()
+            server.server_close()
+    assert seen == {}
+
+
+def test_request_follows_a_same_origin_redirect(monkeypatch: pytest.MonkeyPatch) -> None:
+    seen: list[str | None] = []
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            if self.path == "/start":
+                self.send_response(302)
+                self.send_header("Location", "/health")
+                self.end_headers()
+                return
+            seen.append(self.headers.get("Authorization"))
+            body = b'{"status":"ok"}'
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *args: object) -> None:
+            return
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    monkeypatch.setenv("HOOKYARD_URL", f"http://127.0.0.1:{server.server_port}")
+    monkeypatch.setenv("HOOKYARD_TOKEN", "tok")
+    try:
+        assert mcp._get("/start") == {"status": "ok"}
+    finally:
+        server.shutdown()
+        server.server_close()
+    assert seen == ["Bearer tok"]
+
+
+def test_request_wraps_low_level_errors(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("HOOKYARD_URL", "http://127.0.0.1:4242")
+
+    def broken(request, timeout=10):  # type: ignore[no-untyped-def]
+        raise http.client.RemoteDisconnected("Remote end closed connection without response")
+
+    monkeypatch.setattr(mcp, "_open_url", broken)
+    with pytest.raises(RuntimeError, match="cannot reach hookyard at"):
+        mcp.health()
+
+
+def test_main_exits_quietly_on_ctrl_c(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.delenv("HOOKYARD_URL", raising=False)
+
+    class Server:
+        def run(self, transport: str) -> None:
+            assert transport == "stdio"
+            raise KeyboardInterrupt
+
+    monkeypatch.setattr(mcp, "build_server", lambda: Server())
+    assert mcp.main([]) == 0
+    assert capsys.readouterr().err == ""
 
 
 def test_request_rejects_oversized_responses(
