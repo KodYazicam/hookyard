@@ -40,6 +40,8 @@ SENSITIVE_HEADERS = {
 MAX_BODY_CHARS = 200_000
 MAX_EXAMPLE_CHARS = 4_000
 MAX_RESPONSE_BYTES = 8 * 1024 * 1024
+# The inspector may spend its full 10 s replay timeout before answering.
+REPLAY_TIMEOUT = 30
 TRUTHY = {"1", "true", "yes", "on"}
 
 # The inspector is loopback-only: an environment proxy must never receive the
@@ -72,8 +74,8 @@ def _get(path: str) -> Any:
     return _request("GET", path)
 
 
-def _post(path: str, payload: dict[str, Any]) -> Any:
-    return _request("POST", path, payload)
+def _post(path: str, payload: dict[str, Any], timeout: float = 10) -> Any:
+    return _request("POST", path, payload, timeout=timeout)
 
 
 def _open_url(request: Request, timeout: float = 10):
@@ -90,7 +92,12 @@ def _read_bounded(stream) -> bytes:  # type: ignore[no-untyped-def]
     return payload
 
 
-def _request(method: str, path: str, payload: dict[str, Any] | None = None) -> Any:
+def _request(
+    method: str,
+    path: str,
+    payload: dict[str, Any] | None = None,
+    timeout: float = 10,
+) -> Any:
     url = f"{_base_url()}{path}"
     headers = {"Accept": "application/json"}
     data = None
@@ -102,7 +109,7 @@ def _request(method: str, path: str, payload: dict[str, Any] | None = None) -> A
         headers["Authorization"] = f"Bearer {token}"
     request = Request(url, data=data, headers=headers, method=method)
     try:
-        with _open_url(request, timeout=10) as response:
+        with _open_url(request, timeout=timeout) as response:
             body = _read_bounded(response).decode("utf-8", "replace")
     except HTTPError as error:
         detail = _read_bounded(error).decode("utf-8", "replace")[:500]
@@ -386,6 +393,7 @@ def replay_request(
     result = _post(
         f"/api/bins/{quote(bin_id, safe='')}/{quote(request_id, safe='')}/replay",
         request_payload,
+        timeout=REPLAY_TIMEOUT,
     )
     body = result.get("body")
     if isinstance(body, str):

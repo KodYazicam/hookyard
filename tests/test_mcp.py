@@ -182,7 +182,7 @@ def test_replay_request_truncates_and_redacts(
     monkeypatch.setenv("HOOKYARD_MCP_ALLOW_REPLAY", "true")
     calls: list[tuple[str, dict]] = []
 
-    def fake_post(path: str, payload: dict) -> dict:
+    def fake_post(path: str, payload: dict, timeout: float = 10) -> dict:
         calls.append((path, payload))
         return {
             "ok": True,
@@ -207,7 +207,7 @@ def test_replay_request_sends_target(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("HOOKYARD_MCP_ALLOW_REPLAY", "on")
     calls: list[tuple[str, dict]] = []
 
-    def fake_post(path: str, payload: dict) -> dict:
+    def fake_post(path: str, payload: dict, timeout: float = 10) -> dict:
         calls.append((path, payload))
         return {"ok": True, "status": 200, "headers": {}, "body": ""}
 
@@ -215,6 +215,23 @@ def test_replay_request_sends_target(monkeypatch: pytest.MonkeyPatch) -> None:
     result = mcp.replay_request("demo", "abc", target="http://127.0.0.1:3000/hook")
     assert calls == [("/api/bins/demo/abc/replay", {"target": "http://127.0.0.1:3000/hook"})]
     assert result["ok"] is True
+
+
+def test_replay_request_waits_longer_than_the_default_timeout(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("HOOKYARD_MCP_ALLOW_REPLAY", "1")
+    timeouts: list[float] = []
+
+    def fake_post(path: str, payload: dict, timeout: float = 10) -> dict:
+        timeouts.append(timeout)
+        return {"ok": True, "status": 200, "headers": {}, "body": ""}
+
+    monkeypatch.setattr(mcp, "_post", fake_post)
+    mcp.replay_request("demo", "abc", target="http://127.0.0.1:3000/hook")
+    # The inspector may spend its own 10 s replay timeout before answering.
+    assert timeouts == [mcp.REPLAY_TIMEOUT]
+    assert mcp.REPLAY_TIMEOUT > 10
 
 
 def test_replay_request_surfaces_429_without_retrying(
