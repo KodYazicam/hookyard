@@ -7,16 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-16
+
+A feature and hardening release: captured requests can be copied as cURL
+commands, Slack URL verification works out of the box, the live UI is more
+truthful, and replay can no longer be tricked into reaching cloud metadata
+through IPv6 aliases.
+
 ### Added
 
 - Slack Events API `url_verification` handshakes are answered with the
   challenge value (and still captured), so a request URL can be registered
   against a bin.
+  ([#87](https://github.com/KodYazicam/hookyard/pull/87))
 - A **Copy as cURL** action and `GET /api/bins/{id}/{req}/curl` endpoint that
   turn a captured request into a POSIX-quoted curl command with the captured
   method, end-to-end headers, and body; `redact=true` hides credential
   headers. The MCP `export_curl` tool exposes the same command to agents and
   redacts sensitive headers by default.
+  ([#96](https://github.com/KodYazicam/hookyard/pull/96))
 
 ### Fixed
 
@@ -27,10 +36,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The UI stops reconnecting the WebSocket after a `1008` policy rejection,
   shows the feed state (live / reconnecting / rejected), dates captures from
   other days, and asks before clearing a bin.
+  ([#89](https://github.com/KodYazicam/hookyard/pull/89) covers the three UI
+  fixes above)
 - A captured request's `size` is the received byte count (binary bodies were
   measured after UTF-8 replacement), `new_record` tolerates lone surrogates
   and accepts an explicit size, and `MemoryStore.import_bin` refuses more
   records than the per-bin limit instead of silently truncating.
+  ([#91](https://github.com/KodYazicam/hookyard/pull/91))
 - Deeply nested JSON webhooks are captured and acknowledged instead of
   returning 500 from the `RecursionError` raised by the JSON scanner.
 - A WebSocket client that fails on a binary frame (or any other receive
@@ -47,10 +59,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   captured like any other payload.
 - `hookyard pin` and `--unpin` report whether the pin actually changed, and
   `kodyaz openapi --help` mentions YAML specs.
+  ([#97](https://github.com/KodYazicam/hookyard/pull/97) covers the eight
+  fixes above)
 - A `--token` outside latin-1 (for example `şifre`) or with control characters
   no longer makes the UI return 500. The token is still accepted from the
   query string or `Authorization` header; it is only remembered in a cookie
   when it is a valid cookie value.
+  ([#99](https://github.com/KodYazicam/hookyard/pull/99))
 
 ### Security
 
@@ -63,6 +78,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the NAT64 well-known prefix (`64:ff9b::/96`) are classified by the address
   they really reach, so metadata stays blocked through those aliases too.
   `64:ff9b:1::/48` is deliberately not parsed (RFC 8215).
+  ([#95](https://github.com/KodYazicam/hookyard/pull/95) covers both replay
+  hardening changes)
+
+### Pull requests
+
+- [#87 - feat: answer Slack URL verification challenges](https://github.com/KodYazicam/hookyard/pull/87)
+- [#89 - fix: harden UI selection, paging, and live feed](https://github.com/KodYazicam/hookyard/pull/89)
+- [#91 - fix: keep capture sizes and imports honest](https://github.com/KodYazicam/hookyard/pull/91)
+- [#95 - fix: harden replay against IPv6 metadata aliases](https://github.com/KodYazicam/hookyard/pull/95)
+- [#96 - feat: copy captured requests as curl commands](https://github.com/KodYazicam/hookyard/pull/96)
+- [#97 - fix: close small robustness gaps](https://github.com/KodYazicam/hookyard/pull/97)
+- [#99 - fix: keep exotic tokens out of the auth cookie](https://github.com/KodYazicam/hookyard/pull/99)
+
+**Full changelog:** [v1.1.0...v1.2.0](https://github.com/KodYazicam/hookyard/compare/v1.1.0...v1.2.0)
 
 ## [1.1.0] - 2026-12-16
 
