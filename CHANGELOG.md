@@ -22,6 +22,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The UI stops reconnecting the WebSocket after a `1008` policy rejection,
   shows the feed state (live / reconnecting / rejected), dates captures from
   other days, and asks before clearing a bin.
+- A captured request's `size` is the received byte count (binary bodies were
+  measured after UTF-8 replacement), `new_record` tolerates lone surrogates
+  and accepts an explicit size, and `MemoryStore.import_bin` refuses more
+  records than the per-bin limit instead of silently truncating.
 
 ## [1.1.0] - 2026-12-16
 
