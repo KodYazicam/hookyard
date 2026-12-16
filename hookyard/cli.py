@@ -18,7 +18,7 @@ def build_parser() -> argparse.ArgumentParser:
         prog="hookyard",
         description="Local webhook inspector. Catch, inspect, verify, replay.",
         epilog=(
-            "Commands: hookyard mcp, export, import, share, tail, prune, pin. "
+            "Commands: hookyard mcp, export, import, share, tail, prune, pin, purge. "
             'MCP server: hookyard mcp (install with: pip install "hookyard[mcp]")'
         ),
     )
@@ -460,6 +460,51 @@ def _pin_command(argv: list[str]) -> int:
     return 0
 
 
+def _purge_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="hookyard purge",
+        description="Remove a bin and its pin from a data file.",
+    )
+    parser.add_argument(
+        "--data-file",
+        default=os.environ.get("HOOKYARD_DATA_FILE", ""),
+        help="data file holding the bin (or HOOKYARD_DATA_FILE)",
+    )
+    parser.add_argument("bin", help="bin id to remove")
+    return parser
+
+
+def _purge_command(argv: list[str]) -> int:
+    args = _purge_parser().parse_args(argv)
+    if not args.data_file:
+        print(
+            "error: a data file is required; pass --data-file or HOOKYARD_DATA_FILE",
+            file=sys.stderr,
+        )
+        return 2
+
+    from .persist import JsonFileStore
+
+    try:
+        store = JsonFileStore(args.data_file)
+    except (OSError, ValueError) as error:
+        print(f"error: {error}", file=sys.stderr)
+        return 2
+    try:
+        removed = store.remove_bin(args.bin)
+    except OSError as error:
+        print(f"error: {error}", file=sys.stderr)
+        return 2
+    if not removed:
+        print(
+            f"error: bin {args.bin!r} not found in {args.data_file}",
+            file=sys.stderr,
+        )
+        return 1
+    print(f"purged {args.bin}")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     raw = list(sys.argv[1:] if argv is None else argv)
     if raw and raw[0] == "mcp":
@@ -476,6 +521,8 @@ def main(argv: list[str] | None = None) -> int:
         return _prune_command(raw[1:])
     if raw and raw[0] == "pin":
         return _pin_command(raw[1:])
+    if raw and raw[0] == "purge":
+        return _purge_command(raw[1:])
 
     parser = build_parser()
     args = parser.parse_args(argv)

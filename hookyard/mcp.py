@@ -279,6 +279,15 @@ def pin_bin(bin_id: str, pinned: bool = True) -> dict[str, Any]:
     )
 
 
+def purge_bin(bin_id: str) -> dict[str, Any]:
+    """Remove a bin and its pin from the inspector.
+
+    Unlike clearing a bin, which keeps it, this deletes the bin itself and
+    every request in it. Other bins are untouched.
+    """
+    return _request("DELETE", f"/api/bins/{quote(bin_id, safe='')}?purge=true")
+
+
 def export_bin(
     bin_id: str,
     output: str | Path,
@@ -501,6 +510,7 @@ Tools:
   export_curl     Build a curl command for one captured request.
   list_replay_audit  Recent replay attempts (time, bin, host, status).
   pin_bin         Pin or unpin a bin so retention keeps it.
+  purge_bin       Remove a bin and its pin entirely (unlike clearing it).
   export_bin      Write one bin to a portable JSON archive.
   import_bin      Import an archive; rename=true avoids a name conflict.
   prune_bins      Apply HOOKYARD_MAX_BINS/HOOKYARD_MAX_AGE_DAYS; dry_run lists.
@@ -623,6 +633,15 @@ def build_server():  # type: ignore[no-untyped-def]
         eligible for retention again.
         """
         return pin_bin(bin_id, pinned)
+
+    @server.tool(name="purge_bin")
+    def purge_bin_tool(bin_id: str) -> dict[str, Any]:
+        """Remove a bin and its pin entirely.
+
+        Unlike clearing a bin (which keeps it), the bin and every captured
+        request in it are deleted. Other bins are untouched.
+        """
+        return purge_bin(bin_id)
 
     @server.tool(name="export_bin")
     def export_bin_tool(bin_id: str, output: str) -> dict[str, Any]:

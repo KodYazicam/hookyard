@@ -128,6 +128,15 @@ class MemoryStore:
             self._pinned.remove(bin_id)
             return True
 
+    def remove_bin(self, bin_id: str) -> bool:
+        """Delete a bin and its pin. Returns True when the bin existed."""
+        with self._lock:
+            if bin_id not in self._bins:
+                return False
+            del self._bins[bin_id]
+            self._pinned.discard(bin_id)
+            return True
+
     def is_pinned(self, bin_id: str) -> bool:
         with self._lock:
             return bin_id in self._pinned
