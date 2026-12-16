@@ -224,10 +224,12 @@ def replay(
         replaced = {key.lower() for key in extra_headers}
         headers = {key: value for key, value in headers.items() if key.lower() not in replaced}
         headers.update(extra_headers)
-    data = record.body.encode("utf-8") if record.body else None
-    request = urllib.request.Request(target, data=data, method=record.method, headers=headers)
     opener = _replay_opener(allow_remote)
     try:
+        # Encoding and Request building can fail on captured text that is not
+        # UTF-8 encodable (lone surrogates from a hand-edited data file).
+        data = record.body.encode("utf-8") if record.body else None
+        request = urllib.request.Request(target, data=data, method=record.method, headers=headers)
         with opener.open(request, timeout=timeout) as response:
             payload = response.read(MAX_RESPONSE_BODY)
             return {

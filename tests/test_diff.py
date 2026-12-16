@@ -4,7 +4,7 @@ from fastapi.testclient import TestClient
 
 from hookyard.app import create_app
 from hookyard.diff import diff_requests
-from hookyard.store import new_record
+from hookyard.store import new_record, record_from_dict
 
 
 def _record(
@@ -88,6 +88,27 @@ def test_header_names_are_case_insensitive() -> None:
     result = diff_requests(left, right)
     assert "headers" not in result["changes"]
     assert result["same"] is True
+
+
+def test_diff_can_size_bodies_that_are_not_utf8_encodable() -> None:
+    def record(body: str, size: int):
+        return record_from_dict(
+            "demo",
+            {
+                "id": f"id-{size}",
+                "method": "POST",
+                "path": "/hook",
+                "headers": {},
+                "body": body,
+                "created_at": 1,
+                "size": size,
+            },
+            strict=True,
+        )
+
+    result = diff_requests(record("\ud800", 7), record("ok", 2))
+    assert result["changes"]["body"]["left_size"] == 7
+    assert result["changes"]["body"]["right_size"] == 2
 
 
 def test_json_body_diff_is_pretty_printed() -> None:
