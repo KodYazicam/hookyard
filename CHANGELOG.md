@@ -16,6 +16,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and read the metadata-only replay audit from an agent.
 - YAML OpenAPI specs for `--openapi` and `kodyaz openapi` (`.yaml`/`.yml`,
   via the optional `hookyard[yaml]` extra); JSON stays dependency-free.
+- One-click copy for the catch URL, query strings in the request list and
+  detail header, and a single-column layout on narrow screens in the browser
+  UI.
 - Local webhook inspector with a browser UI and WebSocket live feed.
 - Search and method filters on `GET /api/bins/{id}`, with a debounced search
   box, method picker, and empty state in the UI.
@@ -69,6 +72,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   instead of `500` if the bin disappears between the lookup and the pin.
 - Request diffing falls back to a plain-text diff for deeply nested JSON
   bodies instead of raising `RecursionError`.
+- The browser UI reconnects its WebSocket feed with backoff (and resyncs the
+  list after a reconnect) instead of silently going stale, and failed loads,
+  replays, diffs, pins, and clears now show an error message.
 - Deleting an unknown bin no longer creates an empty bin in the store.
 - WebSocket auth now reuses the HTTP cookie parsing, so quoted cookie values
   work on `/ws` too, and token comparisons are constant time.
