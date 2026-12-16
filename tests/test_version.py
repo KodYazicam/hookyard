@@ -14,10 +14,10 @@ def test_version_matches_pyproject() -> None:
     published (as happened when 1.5.0 bumped only pyproject.toml).
     """
     pyproject = Path(__file__).resolve().parents[1] / "pyproject.toml"
-    match = re.search(
-        r'^version = "([^"]+)"$',
-        pyproject.read_text(encoding="utf-8"),
-        re.MULTILINE,
-    )
+    text = pyproject.read_text(encoding="utf-8")
+    # Only the [project] table counts: a [tool.*] section could define its own
+    # version line later, and a whole-file search would silently match that.
+    project = text.split("[project]", 1)[1].split("\n[", 1)[0]
+    match = re.search(r'^version = "([^"]+)"$', project, re.MULTILINE)
     assert match is not None, "pyproject.toml has no project version"
     assert hookyard.__version__ == match.group(1)
