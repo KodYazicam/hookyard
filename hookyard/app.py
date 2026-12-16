@@ -48,7 +48,9 @@ class Hub:
 
     async def broadcast(self, payload: dict[str, Any]) -> None:
         dead: list[WebSocket] = []
-        for ws in self.clients:
+        # A send yields, so a client can connect or disconnect while we are
+        # iterating; snapshot the list instead of walking the live one.
+        for ws in list(self.clients):
             try:
                 await ws.send_json(payload)
             except Exception:
@@ -144,7 +146,7 @@ def create_app(
         bin_id = (payload or {}).get("id")
         if bin_id is not None and not isinstance(bin_id, str):
             return JSONResponse({"error": "id must be a string"}, status_code=400)
-        if bin_id and not BIN_ID_RE.fullmatch(bin_id):
+        if bin_id is not None and not BIN_ID_RE.fullmatch(bin_id):
             return JSONResponse({"error": "id must match [A-Za-z0-9._-]{1,64}"}, status_code=400)
         return JSONResponse({"id": store.create_bin(bin_id)})
 

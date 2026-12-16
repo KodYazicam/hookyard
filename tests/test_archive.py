@@ -272,6 +272,18 @@ def test_archive_commands_require_data_file(tmp_path, monkeypatch) -> None:
     assert cli_main(["import", str(archive_path)]) == 2
 
 
+def test_archive_commands_report_data_file_errors(tmp_path, capsys) -> None:
+    archive_path = tmp_path / "demo.json"
+    archive.write_archive(archive_path, "demo", [])
+    output = tmp_path / "out.json"
+    # A directory is readable as a path but fails like any other I/O error.
+    assert cli_main(["export", "demo", "-o", str(output), "--data-file", str(tmp_path)]) == 2
+    assert "error:" in capsys.readouterr().err
+    assert cli_main(["import", str(archive_path), "--data-file", str(tmp_path)]) == 2
+    assert "error:" in capsys.readouterr().err
+    assert not output.exists()
+
+
 def test_unique_bin_id_keeps_names_short() -> None:
     base = "a" * 64
     existing = {base, base[:62] + "-2"}
