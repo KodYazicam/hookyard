@@ -13,6 +13,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   challenge value (and still captured), so a request URL can be registered
   against a bin.
 
+### Fixed
+
+- The UI drops a request detail that resolves after the bin or selection
+  changed, so replay, diff, and delete never act on the wrong bin.
+- The UI pages through a bin with **Load more** (100 at a time, up to the
+  500-request store cap) instead of hiding everything past the first page.
+- The UI stops reconnecting the WebSocket after a `1008` policy rejection,
+  shows the feed state (live / reconnecting / rejected), dates captures from
+  other days, and asks before clearing a bin.
+
 ## [1.1.0] - 2026-12-16
 
 ### Added
