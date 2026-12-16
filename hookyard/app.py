@@ -242,7 +242,7 @@ def create_app(
             return SafeJSONResponse(
                 {"error": "id must match [A-Za-z0-9._-]{1,64}"}, status_code=400
             )
-        return SafeJSONResponse({"id": store.create_bin(bin_id)})
+        return SafeJSONResponse({"id": await run_in_threadpool(store.create_bin, bin_id)})
 
     @app.post("/api/bins/import")
     async def import_bin(
@@ -251,7 +251,8 @@ def create_app(
     ) -> Response:
         try:
             loaded = parse_archive(payload)
-            destination = import_archive(store, loaded, rename=rename)
+            # A persisting store rewrites and fsyncs the whole data file.
+            destination = await run_in_threadpool(import_archive, store, loaded, rename=rename)
         except (ArchiveError, ValueError) as error:
             return SafeJSONResponse({"error": str(error)}, status_code=400)
         return SafeJSONResponse(
@@ -322,7 +323,7 @@ def create_app(
 
     @app.delete("/api/bins/{bin_id}/{request_id}")
     async def delete_request(bin_id: str, request_id: str) -> Response:
-        if not store.delete(bin_id, request_id):
+        if not await run_in_threadpool(store.delete, bin_id, request_id):
             return SafeJSONResponse({"error": "not found"}, status_code=404)
         return {"deleted": True, "bin": bin_id, "id": request_id}
 
@@ -398,9 +399,9 @@ def create_app(
             return SafeJSONResponse({"error": "not found"}, status_code=404)
         try:
             if pinned:
-                store.pin(bin_id)
+                await run_in_threadpool(store.pin, bin_id)
             else:
-                store.unpin(bin_id)
+                await run_in_threadpool(store.unpin, bin_id)
         except KeyError:
             # The bin was pruned between the check and the pin.
             return SafeJSONResponse({"error": "not found"}, status_code=404)

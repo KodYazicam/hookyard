@@ -1293,6 +1293,66 @@ def test_api_deletes_a_single_request() -> None:
     assert client.get("/api/bins").json() == {"bins": ["demo"], "pinned": ["demo"]}
 
 
+def test_api_mutations_run_off_the_event_loop() -> None:
+    class RecordingStore(MemoryStore):
+        def __init__(self) -> None:
+            super().__init__()
+            self.calls: list[tuple[str, bool]] = []
+
+        def _record(self, name: str) -> None:
+            try:
+                asyncio.get_running_loop()
+            except RuntimeError:
+                on_loop = False
+            else:
+                on_loop = True
+            self.calls.append((name, on_loop))
+
+        def create_bin(self, bin_id: str | None = None) -> str:
+            self._record("create_bin")
+            return super().create_bin(bin_id)
+
+        def import_bin(self, bin_id: str, records: list) -> None:
+            self._record("import_bin")
+            return super().import_bin(bin_id, records)
+
+        def pin(self, bin_id: str) -> bool:
+            self._record("pin")
+            return super().pin(bin_id)
+
+        def unpin(self, bin_id: str) -> bool:
+            self._record("unpin")
+            return super().unpin(bin_id)
+
+        def clear(self, bin_id: str) -> int:
+            self._record("clear")
+            return super().clear(bin_id)
+
+        def delete(self, bin_id: str, request_id: str) -> bool:
+            self._record("delete")
+            return super().delete(bin_id, request_id)
+
+    store = RecordingStore()
+    client = TestClient(create_app(store=store))
+    assert client.post("/api/bins", json={"id": "demo"}).status_code == 200
+    request_id = store.add(new_record("demo", "POST", "/", "", {}, "{}", "127.0.0.1")).id
+    assert client.put("/api/bins/demo/pin", json={"pinned": True}).status_code == 200
+    assert client.put("/api/bins/demo/pin", json={"pinned": False}).status_code == 200
+    assert client.delete(f"/api/bins/demo/{request_id}").status_code == 200
+    archive = {"format": "hookyard-bin", "version": 1, "bin": "other", "requests": []}
+    assert client.post("/api/bins/import", json=archive).status_code == 200
+    assert client.delete("/api/bins/demo").status_code == 200
+    assert [name for name, _ in store.calls] == [
+        "create_bin",
+        "pin",
+        "unpin",
+        "delete",
+        "import_bin",
+        "clear",
+    ]
+    assert [name for name, on_loop in store.calls if on_loop] == []
+
+
 def test_json_store_deletes_a_request_from_the_file(tmp_path) -> None:
     path = tmp_path / "store.json"
     store = JsonFileStore(path)

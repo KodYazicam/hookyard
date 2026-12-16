@@ -5,6 +5,17 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- API mutations other than captures no longer rewrite and fsync the data file
+  on the event loop. Creating a bin, importing an archive, pinning or
+  unpinning, clearing, and deleting a request now run the blocking store call
+  in the threadpool, like `store.add` already did, so a large data file cannot
+  stall captures, `/health`, or the live feed.
+  ([#135](https://github.com/KodYazicam/hookyard/issues/135))
+
 ## [1.5.1] - 2026-12-16
 
 A reliability and security patch for the inspector's edges. The live feed
