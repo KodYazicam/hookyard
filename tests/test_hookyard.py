@@ -179,6 +179,24 @@ def test_import_bin_refuses_more_records_than_the_limit() -> None:
     assert "dst" not in store.bins()
 
 
+def test_import_bin_does_not_apply_retention() -> None:
+    store = MemoryStore(limit=10, max_bins=1)
+    store.add(new_record("existing", "POST", "/", "", {}, "{}", ""))
+    store.import_bin("imported", [new_record("source", "POST", "/", "", {}, "{}", "")])
+    # An archive import must not silently prune the imported bin or the old one.
+    assert store.bins() == ["existing", "imported"]
+    assert len(store.prune()) == 1
+
+
+def test_record_from_dict_measures_unencodable_text_with_replacement() -> None:
+    body = "bad\ud800"
+    record = record_from_dict(
+        "demo",
+        {"id": "x", "method": "POST", "path": "/", "headers": {}, "body": body, "created_at": 1},
+    )
+    assert record.size == len(body.encode("utf-8", errors="replace"))
+
+
 def test_host_allowed_blocks_public_and_metadata() -> None:
     ok, _ = host_allowed("127.0.0.1", False)
     assert ok

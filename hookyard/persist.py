@@ -1,9 +1,9 @@
 from __future__ import annotations
 
-import contextlib
 import json
 from pathlib import Path
 
+from .atomic import write_text_atomic
 from .store import MemoryStore, RequestRecord, record_from_dict
 
 
@@ -81,17 +81,10 @@ class JsonFileStore(MemoryStore):
                 },
                 "pinned": sorted(self._pinned),
             }
-            tmp = self.path.with_suffix(self.path.suffix + ".tmp")
-            try:
-                # Creating the parent only when there is something to write
-                # keeps read-only commands (export, dry-run) side-effect free.
-                self.path.parent.mkdir(parents=True, exist_ok=True)
-                tmp.write_text(json.dumps(payload), encoding="utf-8")
-                tmp.replace(self.path)
-            except OSError:
-                with contextlib.suppress(OSError):
-                    tmp.unlink()
-                raise
+            # The helper creates the parent only when there is something to
+            # write, keeping read-only commands (export, dry-run) side-effect
+            # free, and replaces the file atomically with a private mode.
+            write_text_atomic(self.path, json.dumps(payload))
 
     def prune(self, now: float | None = None) -> list[str]:
         removed = super().prune(now)
