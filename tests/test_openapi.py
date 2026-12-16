@@ -96,6 +96,14 @@ def test_load_spec_accepts_30_and_31(tmp_path) -> None:
     assert load_spec(path)["openapi"] == "3.0.3"
 
 
+@pytest.mark.parametrize("version", ["3.10.0", "3.1abc", "3.01.0", "4.0.0"])
+def test_load_spec_rejects_versions_that_only_share_a_prefix(tmp_path, version: str) -> None:
+    path = tmp_path / "spec.json"
+    path.write_text(json.dumps({"openapi": version, "paths": {}}), encoding="utf-8")
+    with pytest.raises(ValueError, match="unsupported OpenAPI version"):
+        load_spec(path)
+
+
 @pytest.mark.parametrize(
     "payload, message",
     [

@@ -282,6 +282,18 @@ def test_replay_request_surfaces_429_without_retrying(
     assert len(calls) == 1
 
 
+def test_mcp_http_error_stream_is_closed(monkeypatch: pytest.MonkeyPatch) -> None:
+    stream = io.BytesIO(b'{"error":"nope"}')
+
+    def fake_open(request, timeout=10):  # type: ignore[no-untyped-def]
+        raise HTTPError(request.full_url, 500, "Server Error", {}, stream)
+
+    monkeypatch.setattr(mcp, "_open_url", fake_open)
+    with pytest.raises(RuntimeError, match="HTTP 500"):
+        mcp._get("/health")
+    assert stream.closed
+
+
 def test_request_ignores_environment_proxies(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -531,6 +543,23 @@ def test_mcp_export_reports_a_corrupt_data_file(tmp_path, monkeypatch: pytest.Mo
     with pytest.raises(RuntimeError, match="invalid JSON"):
         mcp.export_bin("demo", str(tmp_path / "demo.json"))
     assert source.read_text(encoding="utf-8") == "{oops"
+
+
+def test_mcp_archive_tools_wrap_data_file_errors(tmp_path, monkeypatch: pytest.MonkeyPatch) -> None:
+    class BrokenStore:
+        def __init__(self, path) -> None:
+            raise OSError("data file is on fire")
+
+    monkeypatch.setattr(mcp, "JsonFileStore", BrokenStore)
+    store = str(tmp_path / "store.json")
+    with pytest.raises(RuntimeError, match="on fire"):
+        mcp.export_bin("demo", str(tmp_path / "out.json"), data_file=store)
+
+    monkeypatch.setattr(
+        mcp, "load_archive", lambda path: archive.Archive(bin_id="demo", records=[])
+    )
+    with pytest.raises(RuntimeError, match="on fire"):
+        mcp.import_bin(str(tmp_path / "in.json"), data_file=store)
 
 
 def test_mcp_archive_tools_require_data_file(tmp_path, monkeypatch: pytest.MonkeyPatch) -> None:
