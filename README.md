@@ -291,7 +291,7 @@ hookyard **resolves DNS** and checks every address:
 - well-known metadata addresses and hostnames (`169.254.169.254`, AWS IPv6 `fd00:ec2::254`, GCP IPv6 `fd20:ce::254`, Alibaba `100.100.100.200`, Azure `168.63.129.16`, Oracle `192.0.0.192`, `metadata.google.internal`) — blocked **even with** `--allow-remote-replay`
 - IPv4-mapped IPv6, and the IPv4 address embedded in 6to4 (`2002::/16`), Teredo (`2001::/32`), the NAT64 well-known prefix (`64:ff9b::/96`), or ISATAP (`…:0:5efe:V4`), are classified by the address they really reach; `64:ff9b:1::/48` is left alone because RFC 8215 promises no embedded layout
 
-`--allow-remote-replay` only unlocks public unicast IPs. Hop-by-hop headers (`Host`, `Content-Length`, `Connection`, …) are stripped. The address of the socket that was actually connected is checked too (before TLS), so a DNS-rebinding host cannot slip past the resolution-time check, and environment proxies are ignored for replay. Replay response bodies are capped at 64 KB, and gzip/deflate bodies are decoded first (unsupported encodings stay as-is).
+`--allow-remote-replay` only unlocks public unicast IPs. Hop-by-hop headers (`Host`, `Content-Length`, `Connection`, …) are stripped. Credential headers (`Authorization`, `Cookie`, `X-Api-Key`, `X-Auth-Token`) are dropped when a redirect leaves the target origin, and kept for a same-origin redirect. The address of the socket that was actually connected is checked too (before TLS), so a DNS-rebinding host cannot slip past the resolution-time check, and environment proxies are ignored for replay. Replay response bodies are capped at 64 KB, and gzip/deflate bodies are decoded first (unsupported encodings stay as-is).
 
 Replay is rate limited and audited:
 

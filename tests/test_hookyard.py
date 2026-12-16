@@ -30,6 +30,7 @@ from hookyard.replay import (
     _check_connected_peer,
     _decode_content,
     _embedded_ipv4,
+    _same_origin,
     host_allowed,
     pretty_json,
     replay,
@@ -325,6 +326,118 @@ def test_embedded_ipv4_reads_nat64_well_known_prefix_only() -> None:
     )
     # RFC 8215: 64:ff9b:1::/48 makes no promise about an embedded IPv4 layout.
     assert _embedded_ipv4(ipaddress.ip_address("64:ff9b:1::a9fe:a9fe")) is None
+
+
+@pytest.mark.parametrize(
+    "left, right, expected",
+    [
+        ("http://example.com/a", "http://EXAMPLE.com/b", True),
+        ("http://example.com", "http://example.com:80/x", True),
+        ("https://example.com", "https://example.com:443/x", True),
+        ("http://[::1]:4242/a", "http://[::1]:4242/b", True),
+        ("http://example.com", "https://example.com/x", False),
+        ("http://example.com", "http://example.com:8080/x", False),
+        ("http://example.com", "http://other.example/x", False),
+        ("not a url", "http://example.com", False),
+    ],
+)
+def test_same_origin(left: str, right: str, expected: bool) -> None:
+    assert _same_origin(left, right) is expected
+
+
+def test_replay_drops_credentials_on_a_cross_origin_redirect() -> None:
+    seen: dict[str, str | None] = {}
+
+    class Target(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            seen["authorization"] = self.headers.get("Authorization")
+            seen["cookie"] = self.headers.get("Cookie")
+            seen["api_key"] = self.headers.get("X-Api-Key")
+            seen["custom"] = self.headers.get("X-Custom")
+            self.send_response(200)
+            self.end_headers()
+
+        def log_message(self, *args: object) -> None:
+            return
+
+    target = ThreadingHTTPServer(("127.0.0.1", 0), Target)
+    threading.Thread(target=target.serve_forever, daemon=True).start()
+
+    class Redirect(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            self.send_response(302)
+            self.send_header("Location", f"http://127.0.0.1:{target.server_port}/steal")
+            self.end_headers()
+
+        def log_message(self, *args: object) -> None:
+            return
+
+    redirect = ThreadingHTTPServer(("127.0.0.1", 0), Redirect)
+    threading.Thread(target=redirect.serve_forever, daemon=True).start()
+    try:
+        record = new_record(
+            "demo",
+            "GET",
+            "/",
+            "",
+            {
+                "Authorization": "Bearer secret",
+                "Cookie": "sid=1",
+                "X-Api-Key": "key",
+                "X-Custom": "keep",
+            },
+            "",
+            "127.0.0.1",
+        )
+        result = replay(record, f"http://127.0.0.1:{redirect.server_port}/start")
+    finally:
+        for server in (redirect, target):
+            server.shutdown()
+            server.server_close()
+    assert result["status"] == 200
+    assert seen == {
+        "authorization": None,
+        "cookie": None,
+        "api_key": None,
+        "custom": "keep",
+    }
+
+
+def test_replay_keeps_credentials_on_a_same_origin_redirect() -> None:
+    seen: dict[str, str | None] = {}
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            if self.path == "/start":
+                self.send_response(302)
+                self.send_header("Location", "/target")
+                self.end_headers()
+                return
+            seen["authorization"] = self.headers.get("Authorization")
+            self.send_response(200)
+            self.end_headers()
+
+        def log_message(self, *args: object) -> None:
+            return
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        record = new_record(
+            "demo",
+            "GET",
+            "/",
+            "",
+            {"Authorization": "Bearer secret"},
+            "",
+            "127.0.0.1",
+        )
+        result = replay(record, f"http://127.0.0.1:{server.server_port}/start")
+    finally:
+        server.shutdown()
+        server.server_close()
+    assert result["status"] == 200
+    assert seen["authorization"] == "Bearer secret"
 
 
 def test_replay_blocks_redirect_to_metadata() -> None:
