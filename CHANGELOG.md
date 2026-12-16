@@ -5,34 +5,68 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [1.5.0] - 2026-12-16
+
+A new terminal follower and five fixes: `hookyard tail` streams new requests
+from a running inspector without a WebSocket client, a persisting store no
+longer blocks reads and captures behind a whole-file write, and the API edges
+around export, list limits, and Bearer auth are closed.
 
 ### Added
 
 - `hookyard tail [bin]` follows a running inspector from the terminal by
   polling the token-protected API, with `--interval`, `--once`, `--body`, and
-  `--json` output. It needs no data file and no WebSocket client.
+  `--json` output. It needs no data file and no WebSocket client, starts from
+  "now", keeps only the ids inside the API window, and uses a proxy-free
+  opener so a bearer token never goes to an environment proxy.
+  ([#119](https://github.com/KodYazicam/hookyard/pull/119), closes
+  [#118](https://github.com/KodYazicam/hookyard/issues/118))
 
 ### Fixed
 
 - `hookyard tail` exits quietly (`0`) when its reader closes the pipe
   (`hookyard tail … | head`), like Ctrl+C, instead of printing a
   `BrokenPipeError` traceback and an "Exception ignored" shutdown message.
+  ([#122](https://github.com/KodYazicam/hookyard/pull/122), closes
+  [#121](https://github.com/KodYazicam/hookyard/issues/121))
 - A persisting store no longer holds the store lock across the whole-file
   write (and fsync): reads and captures only wait for the short in-memory
   snapshot, while a separate write lock keeps the last-written snapshot the
   newest one. Captures also run the store write in a worker thread, so a
   large data file cannot stall the event loop or the live feed.
+  ([#117](https://github.com/KodYazicam/hookyard/pull/117), closes
+  [#116](https://github.com/KodYazicam/hookyard/issues/116))
 - `GET /api/bins/{id}/export` returns `400` with the reason instead of `500`
   when a bin id cannot be represented in an archive (a bin created through the
   library or loaded from a hand-edited data file). URL-safe bins still export.
+  ([#115](https://github.com/KodYazicam/hookyard/pull/115), closes
+  [#114](https://github.com/KodYazicam/hookyard/issues/114))
 - `MemoryStore.list` returns nothing for a zero or negative `limit`, with or
   without filters; it previously returned one matching record (or every record
   but the last, from the slice) depending on the arguments.
+  ([#115](https://github.com/KodYazicam/hookyard/pull/115), closes
+  [#114](https://github.com/KodYazicam/hookyard/issues/114))
 - The `Authorization` scheme is matched case-insensitively (`bearer`,
   `BEARER`, and extra spaces all authenticate), as RFC 9110 requires. The
   credential itself is still compared in constant time, and a wrong scheme or
   token is still `401`.
+  ([#115](https://github.com/KodYazicam/hookyard/pull/115), closes
+  [#114](https://github.com/KodYazicam/hookyard/issues/114))
+- The HTTPS replay connect path is covered end to end: a fake SSL context over
+  a local plain-HTTP server asserts that the replay succeeds, the body
+  round-trips, and `server_hostname` is the target host, so the
+  `_check_hostname` regression (#112/#113) cannot slip through untested again.
+  ([#120](https://github.com/KodYazicam/hookyard/pull/120))
+
+### Pull requests
+
+- [#115 - fix: close small API edges around export, list limits, and Bearer auth](https://github.com/KodYazicam/hookyard/pull/115)
+- [#117 - fix: keep data-file writes off the store lock and event loop](https://github.com/KodYazicam/hookyard/pull/117)
+- [#119 - feat: follow a running inspector from the terminal](https://github.com/KodYazicam/hookyard/pull/119)
+- [#120 - test: cover the HTTPS replay connect path](https://github.com/KodYazicam/hookyard/pull/120)
+- [#122 - fix: exit tail quietly when the reader closes the pipe](https://github.com/KodYazicam/hookyard/pull/122)
+
+**Full changelog:** [v1.4.0...v1.5.0](https://github.com/KodYazicam/hookyard/compare/v1.4.0...v1.5.0)
 
 ## [1.4.0] - 2026-12-16
 
