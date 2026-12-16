@@ -68,6 +68,8 @@ class MemoryStore:
         max_bins: int | None = None,
         max_age_days: float | None = None,
     ) -> None:
+        if isinstance(limit, bool) or not isinstance(limit, int) or limit < 1:
+            raise ValueError("limit must be a positive integer")
         self.limit = limit
         self.configure_retention(max_bins=max_bins, max_age_days=max_age_days)
         self._lock = threading.Lock()
