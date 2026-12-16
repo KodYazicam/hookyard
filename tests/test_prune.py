@@ -206,3 +206,11 @@ def test_failed_prune_write_leaves_the_data_file_intact(
 
     assert path.read_bytes() == before
     assert set(JsonFileStore(path).bins()) == {"oldest", "newest"}
+
+
+def test_prune_reports_a_corrupt_data_file(tmp_path, capsys) -> None:
+    path = tmp_path / "store.json"
+    path.write_text("{oops", encoding="utf-8")
+    assert cli_main(["prune", "--data-file", str(path), "--max-bins", "1"]) == 2
+    assert "invalid JSON" in capsys.readouterr().err
+    assert path.read_text(encoding="utf-8") == "{oops"
