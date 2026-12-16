@@ -63,8 +63,9 @@ function filterQuery() {
   const q = searchEl.value.trim();
   if (q) params.set("q", q);
   if (methodEl.value) params.set("method", methodEl.value);
-  const suffix = params.toString();
-  return suffix ? `?${suffix}` : "";
+  // The list only renders metadata; do not transfer payload bodies.
+  params.set("include_body", "false");
+  return `?${params.toString()}`;
 }
 
 async function loadBin() {

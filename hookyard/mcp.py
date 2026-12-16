@@ -180,7 +180,7 @@ def list_requests(
     """
     limit = max(1, min(int(limit), 500))
     path = f"/api/bins/{quote(bin_id, safe='')}"
-    filters: list[str] = [f"limit={limit}"]
+    filters: list[str] = [f"limit={limit}", "include_body=false"]
     if q:
         filters.append(f"q={quote(str(q), safe='')}")
     if method:
