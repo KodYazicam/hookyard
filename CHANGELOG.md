@@ -27,6 +27,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   raising `TypeError`: a crafted `X-Hub-Signature-256` (or Stripe/Slack
   equivalent) of the expected length made the catch endpoint return 500 and
   lose the webhook.
+- Replay decodes gzip and deflate response bodies (bounded to 64 KB) instead
+  of showing compressed bytes as text; unsupported encodings and corrupt
+  streams are returned unchanged.
 - Replay accepts IPv6 loopback again: `::1`, `localhost` names that resolve to
   it, and `::ffff:127.0.0.1` were rejected because `ipaddress` classifies them
   as reserved. 6to4 and Teredo addresses are now classified by the IPv4
