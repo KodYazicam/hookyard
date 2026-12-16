@@ -27,6 +27,7 @@ from hookyard.replay import (
     MAX_RESPONSE_BODY,
     _check_connected_peer,
     _decode_content,
+    _embedded_ipv4,
     host_allowed,
     pretty_json,
     replay,
@@ -225,6 +226,42 @@ def test_host_allowed_requires_remote_opt_in_for_public_transition_addresses() -
     host = "2002:0808:0808::1"  # 6to4 wrapping 8.8.8.8
     assert not host_allowed(host, False)[0]
     assert host_allowed(host, True)[0]
+
+
+def test_host_allowed_blocks_metadata_addresses_in_every_mode() -> None:
+    for host in (
+        "fd00:ec2::254",  # AWS IMDS over IPv6
+        "fd20:ce::254",  # GCP metadata over IPv6
+        "100.100.100.200",  # Alibaba Cloud
+        "168.63.129.16",  # Azure wireserver
+        "192.0.0.192",  # Oracle Cloud
+    ):
+        for allow_remote in (False, True):
+            ok, reason = host_allowed(host, allow_remote)
+            assert not ok, (host, allow_remote, reason)
+
+
+def test_host_allowed_blocks_metadata_hidden_in_isatap() -> None:
+    host = "2606:4700::5efe:a9fe:a9fe"  # ISATAP wrapping 169.254.169.254
+    ok, reason = host_allowed(host, True)
+    assert not ok, reason
+
+
+def test_host_allowed_requires_remote_opt_in_for_public_isatap() -> None:
+    host = "2606:4700::5efe:808:808"  # ISATAP wrapping 8.8.8.8
+    assert not host_allowed(host, False)[0]
+    assert host_allowed(host, True)[0]
+
+
+def test_embedded_ipv4_reads_nat64_well_known_prefix_only() -> None:
+    assert _embedded_ipv4(ipaddress.ip_address("64:ff9b::a9fe:a9fe")) == ipaddress.ip_address(
+        "169.254.169.254"
+    )
+    assert _embedded_ipv4(ipaddress.ip_address("64:ff9b::808:808")) == ipaddress.ip_address(
+        "8.8.8.8"
+    )
+    # RFC 8215: 64:ff9b:1::/48 makes no promise about an embedded IPv4 layout.
+    assert _embedded_ipv4(ipaddress.ip_address("64:ff9b:1::a9fe:a9fe")) is None
 
 
 def test_replay_blocks_redirect_to_metadata() -> None:
