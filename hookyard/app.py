@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hmac
 import json
 import re
 from pathlib import Path
@@ -55,16 +56,21 @@ class Hub:
             self.disconnect(ws)
 
 
+def _token_eq(left: str, right: str) -> bool:
+    """Constant-time token comparison that still accepts non-ASCII tokens."""
+    return hmac.compare_digest(left.encode("utf-8"), right.encode("utf-8"))
+
+
 def _token_ok(request: Request, token: str | None) -> bool:
     if not token:
         return True
     header = request.headers.get("authorization", "")
-    if header == f"Bearer {token}":
+    if _token_eq(header, f"Bearer {token}"):
         return True
-    if request.query_params.get("token") == token:
+    if _token_eq(request.query_params.get("token") or "", token):
         return True
-    cookie = request.cookies.get("hookyard_token")
-    return cookie == token
+    cookie = request.cookies.get("hookyard_token") or ""
+    return _token_eq(cookie, token)
 
 
 def create_app(
@@ -322,13 +328,13 @@ def create_app(
     async def ws_feed(ws: WebSocket) -> None:
         if token:
             header = ws.headers.get("authorization", "")
-            query_token = ws.query_params.get("token")
-            cookie = ""
-            cookie_header = ws.headers.get("cookie", "")
-            for part in cookie_header.split(";"):
-                if part.strip().startswith("hookyard_token="):
-                    cookie = part.strip().split("=", 1)[1]
-            if header != f"Bearer {token}" and query_token != token and cookie != token:
+            query_token = ws.query_params.get("token") or ""
+            cookie = ws.cookies.get("hookyard_token") or ""
+            if not (
+                _token_eq(header, f"Bearer {token}")
+                or _token_eq(query_token, token)
+                or _token_eq(cookie, token)
+            ):
                 await ws.close(code=1008)
                 return
         await hub.connect(ws)

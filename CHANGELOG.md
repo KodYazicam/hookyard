@@ -54,6 +54,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Deleting an unknown bin no longer creates an empty bin in the store.
+- WebSocket auth now reuses the HTTP cookie parsing, so quoted cookie values
+  work on `/ws` too, and token comparisons are constant time.
+- `--port` values outside `1..65535` are rejected at startup with a clear
+  error instead of a uvicorn traceback (or a silently random port).
 - MCP `list_requests` now forwards `limit` to the inspector instead of relying
   on the default page size.
 - OpenAPI example bodies no longer drop a `$ref` reused by sibling properties.
