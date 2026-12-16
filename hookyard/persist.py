@@ -101,8 +101,9 @@ class JsonFileStore(MemoryStore):
         return removed
 
     def create_bin(self, bin_id: str | None = None) -> str:
-        ident = super().create_bin(bin_id)
-        self._save()
+        ident, created = self.ensure_bin(bin_id)
+        if created:
+            self._save()
         return ident
 
     def add(self, record: RequestRecord) -> RequestRecord:
@@ -124,7 +125,8 @@ class JsonFileStore(MemoryStore):
 
     def clear(self, bin_id: str) -> int:
         n = super().clear(bin_id)
-        self._save()
+        if n:
+            self._save()
         return n
 
     def import_bin(self, bin_id: str, records: list[RequestRecord]) -> None:

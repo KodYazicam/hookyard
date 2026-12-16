@@ -84,10 +84,15 @@ class MemoryStore:
         self.max_age_days = _validate_max_age_days(max_age_days)
 
     def create_bin(self, bin_id: str | None = None) -> str:
+        return self.ensure_bin(bin_id)[0]
+
+    def ensure_bin(self, bin_id: str | None = None) -> tuple[str, bool]:
+        """Create a bin if it is missing and report whether it was created."""
         ident = bin_id or secrets.token_urlsafe(8)
         with self._lock:
+            created = ident not in self._bins
             self._bins.setdefault(ident, [])
-        return ident
+        return ident, created
 
     def bins(self) -> list[str]:
         with self._lock:
