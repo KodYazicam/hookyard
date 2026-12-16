@@ -154,6 +154,11 @@ def unique_bin_id(existing: Iterable[str], base: str) -> str:
 
 def import_archive(store: MemoryStore, archive: Archive, *, rename: bool = False) -> str:
     """Import all records from an archive and return the destination bin id."""
+    if len(archive.records) > store.limit:
+        raise ArchiveError(
+            f"archive has {len(archive.records)} requests, more than the "
+            f"store keeps per bin ({store.limit})"
+        )
     if archive.bin_id in store.bins():
         if not rename:
             raise ArchiveError(
