@@ -2,8 +2,8 @@
 
 Read tools talk to the local hookyard HTTP API. Archive and prune tools operate
 on the inspector data file named by HOOKYARD_DATA_FILE. The server never starts
-a second inspector and refuses non-loopback URLs; only an explicit import_bin
-or prune_bins call writes to the data file.
+a second inspector and refuses non-loopback URLs; only an explicit import_bin,
+prune_bins, or pin_bin call mutates stored state.
 """
 
 from __future__ import annotations
@@ -201,6 +201,17 @@ def list_requests(
 def list_presets() -> dict[str, Any]:
     """List replay presets (name, target, signing provider) without secrets."""
     return _get("/api/presets")
+
+
+def pin_bin(bin_id: str, pinned: bool = True) -> dict[str, Any]:
+    """Pin or unpin a bin so retention never removes it."""
+    if not isinstance(pinned, bool):
+        raise RuntimeError("pinned must be true or false")
+    return _request(
+        "PUT",
+        f"/api/bins/{quote(bin_id, safe='')}/pin",
+        {"pinned": pinned},
+    )
 
 
 def export_bin(
@@ -405,6 +416,7 @@ Tools:
   get_request     Read one request with headers, body, and signatures.
   suggest_replay  Suggest a target from the loaded OpenAPI spec.
   list_presets    List replay presets (never secrets).
+  pin_bin         Pin or unpin a bin so retention keeps it.
   export_bin      Write one bin to a portable JSON archive.
   import_bin      Import an archive; rename=true avoids a name conflict.
   prune_bins      Apply HOOKYARD_MAX_BINS/HOOKYARD_MAX_AGE_DAYS; dry_run lists.
@@ -484,6 +496,16 @@ def build_server():  # type: ignore[no-untyped-def]
     def list_presets_tool() -> dict[str, Any]:
         """List replay presets: name, target, and signing provider."""
         return list_presets()
+
+    @server.tool(name="pin_bin")
+    def pin_bin_tool(bin_id: str, pinned: bool = True) -> dict[str, Any]:
+        """Pin or unpin a bin so retention never removes it.
+
+        Pinned bins survive HOOKYARD_MAX_BINS and HOOKYARD_MAX_AGE_DAYS. They
+        still count toward the bin cap. Pass pinned=false to make the bin
+        eligible for retention again.
+        """
+        return pin_bin(bin_id, pinned)
 
     @server.tool(name="export_bin")
     def export_bin_tool(bin_id: str, output: str) -> dict[str, Any]:
