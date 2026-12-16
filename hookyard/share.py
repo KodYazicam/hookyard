@@ -40,6 +40,7 @@ main { padding: 24px; display: grid; gap: 12px; }
 .request[open] { border-color: var(--accent); }
 summary { cursor: pointer; padding: 12px 14px; display: flex; gap: 10px;
   align-items: baseline; flex-wrap: wrap; }
+.raw summary { padding: 8px 0 4px; display: block; color: var(--muted); font-size: 12px; }
 .method { font-weight: 700; color: var(--accent); }
 .path { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; overflow-wrap: anywhere; }
 .meta { color: var(--muted); font-size: 12px; margin-left: auto; }
@@ -94,7 +95,12 @@ def _body(record: RequestRecord) -> str:
         return '<p class="muted">Empty body.</p>'
     pretty = pretty_json(record.body)
     if pretty != record.body:
-        return f'<p class="muted">JSON, pretty-printed for reading.</p><pre>{_escape(pretty)}</pre>'
+        return (
+            '<p class="muted">JSON, pretty-printed for reading.</p>'
+            f"<pre>{_escape(pretty)}</pre>"
+            '<details class="raw"><summary>Raw body</summary>'
+            f"<pre>{_escape(record.body)}</pre></details>"
+        )
     return f"<pre>{_escape(record.body)}</pre>"
 
 

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import html
 import os
 
 from fastapi.testclient import TestClient
@@ -66,6 +67,15 @@ def test_render_share_redacts_sensitive_headers_by_default() -> None:
     assert share.REDACTED in document
     assert "application/json" in document
     assert "Credential headers are redacted" in document
+
+
+def test_render_share_keeps_the_raw_body_when_it_pretty_prints() -> None:
+    body = '{"b": 2, "a": 1}'
+    document = share.render_share("demo", [_record(body=body)])
+    assert "JSON, pretty-printed for reading." in document
+    assert "Raw body" in document
+    # The exact captured bytes stay available: signatures are checked over them.
+    assert html.escape(body, quote=True) in document
 
 
 def test_render_share_can_include_sensitive_headers() -> None:
