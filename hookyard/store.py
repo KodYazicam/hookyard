@@ -162,7 +162,9 @@ class MemoryStore:
 
     def clear(self, bin_id: str) -> int:
         with self._lock:
-            n = len(self._bins.get(bin_id, []))
+            if bin_id not in self._bins:
+                return 0
+            n = len(self._bins[bin_id])
             self._bins[bin_id] = []
             return n
 
