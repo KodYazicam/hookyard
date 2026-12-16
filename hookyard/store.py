@@ -157,7 +157,10 @@ class MemoryStore:
 
         The bin is snapshotted under the store lock and filtered outside it,
         so a concurrent capture or delete may or may not appear in the result.
+        A non-positive ``limit`` returns nothing.
         """
+        if limit <= 0:
+            return []
         needle = q.casefold() if q else ""
         method_filter = method.upper() if method else ""
         with self._lock:
