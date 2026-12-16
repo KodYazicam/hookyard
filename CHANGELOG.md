@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A persisting store no longer holds the store lock across the whole-file
+  write (and fsync): reads and captures only wait for the short in-memory
+  snapshot, while a separate write lock keeps the last-written snapshot the
+  newest one. Captures also run the store write in a worker thread, so a
+  large data file cannot stall the event loop or the live feed.
 - `GET /api/bins/{id}/export` returns `400` with the reason instead of `500`
   when a bin id cannot be represented in an archive (a bin created through the
   library or loaded from a hand-edited data file). URL-safe bins still export.

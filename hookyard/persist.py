@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import threading
 from pathlib import Path
 
 from .atomic import write_text_atomic
@@ -20,6 +21,9 @@ class JsonFileStore(MemoryStore):
     ) -> None:
         super().__init__(limit=limit, max_bins=max_bins, max_age_days=max_age_days)
         self.path = Path(path)
+        # Serializes whole-file writes without holding the store lock across
+        # the I/O: readers only wait for the short in-memory snapshot.
+        self._write_lock = threading.Lock()
         self._load()
         self.prune()
 
@@ -71,15 +75,20 @@ class JsonFileStore(MemoryStore):
             self._pinned = {item for item in pinned if item in loaded}
 
     def _save(self) -> None:
-        # Hold the store lock across snapshot + write so concurrent writers
-        # cannot replace the file out of order and lose the newer snapshot.
-        with self._lock:
+        # Serialize snapshot + write so concurrent writers cannot replace the
+        # file out of order and lose the newer snapshot. The store lock is held
+        # only while copying the record references: serializing large bodies
+        # and the fsync'd write must not block reads or captures.
+        with self._write_lock:
+            with self._lock:
+                bins = {bin_id: list(records) for bin_id, records in self._bins.items()}
+                pinned = sorted(self._pinned)
             payload = {
                 "bins": {
                     bin_id: [record.to_dict() for record in records]
-                    for bin_id, records in self._bins.items()
+                    for bin_id, records in bins.items()
                 },
-                "pinned": sorted(self._pinned),
+                "pinned": pinned,
             }
             # The helper creates the parent only when there is something to
             # write, keeping read-only commands (export, dry-run) side-effect
