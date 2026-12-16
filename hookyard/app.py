@@ -199,6 +199,12 @@ def create_app(
     async def clear_bin(bin_id: str) -> dict[str, int]:
         return {"cleared": store.clear(bin_id)}
 
+    @app.delete("/api/bins/{bin_id}/{request_id}")
+    async def delete_request(bin_id: str, request_id: str) -> Response:
+        if not store.delete(bin_id, request_id):
+            return JSONResponse({"error": "not found"}, status_code=404)
+        return {"deleted": True, "bin": bin_id, "id": request_id}
+
     @app.get("/api/bins/{bin_id}/diff")
     async def diff_bin_requests(
         bin_id: str,

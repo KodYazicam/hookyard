@@ -578,6 +578,35 @@ def test_clear_unknown_bin_does_not_create_it() -> None:
     assert store.bins() == []
 
 
+def test_api_deletes_a_single_request() -> None:
+    client = TestClient(create_app())
+    first = client.post("/b/demo", content=b'{"n":1}').json()["id"]
+    second = client.post("/b/demo", content=b'{"n":2}').json()["id"]
+    assert client.delete(f"/api/bins/demo/{first}").json() == {
+        "deleted": True,
+        "bin": "demo",
+        "id": first,
+    }
+    assert [row["id"] for row in client.get("/api/bins/demo").json()["requests"]] == [second]
+    assert client.delete(f"/api/bins/demo/{first}").status_code == 404
+    assert client.delete("/api/bins/ghost/missing").status_code == 404
+    # The bin and its pin survive deleting the last request.
+    assert client.put("/api/bins/demo/pin", json={"pinned": True}).json()["pinned"] is True
+    assert client.delete(f"/api/bins/demo/{second}").status_code == 200
+    assert client.get("/api/bins").json() == {"bins": ["demo"], "pinned": ["demo"]}
+
+
+def test_json_store_deletes_a_request_from_the_file(tmp_path) -> None:
+    path = tmp_path / "store.json"
+    store = JsonFileStore(path)
+    store.create_bin("demo")
+    request_id = store.add(new_record("demo", "POST", "/", "", {}, "{}", "127.0.0.1")).id
+    assert JsonFileStore(path).list("demo")[0].id == request_id
+    assert store.delete("demo", request_id) is True
+    assert store.delete("demo", request_id) is False
+    assert JsonFileStore(path).list("demo") == []
+
+
 def test_delete_unknown_bin_does_not_create_it() -> None:
     client = TestClient(create_app())
     assert client.delete("/api/bins/ghost").json() == {"cleared": 0}
