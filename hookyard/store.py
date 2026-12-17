@@ -212,6 +212,14 @@ class MemoryStore:
                 return item
         return None
 
+    def stats(self, bin_id: str) -> tuple[int, float | None]:
+        """Return the request count and newest capture time of one bin."""
+        with self._lock:
+            records = self._bins.get(bin_id, [])
+            if not records:
+                return 0, None
+            return len(records), max(record.created_at for record in records)
+
     def clear(self, bin_id: str) -> int:
         with self._lock:
             if bin_id not in self._bins:

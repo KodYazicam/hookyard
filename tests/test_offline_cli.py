@@ -1,0 +1,365 @@
+from __future__ import annotations
+
+import json
+import threading
+from dataclasses import replace
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+from hookyard.cli import main as cli_main
+from hookyard.persist import JsonFileStore
+from hookyard.store import MemoryStore, RequestRecord, new_record
+
+
+def _record(
+    bin_id: str = "demo",
+    *,
+    path: str = "/hook",
+    query: str = "",
+    body: str = '{"ok":true}',
+    headers: dict[str, str] | None = None,
+) -> RequestRecord:
+    return new_record(
+        bin_id,
+        "POST",
+        path,
+        query,
+        {"content-type": "application/json"} if headers is None else headers,
+        body,
+        "127.0.0.1",
+    )
+
+
+def _serve(captured: list[dict[str, object]]) -> ThreadingHTTPServer:
+    class Handler(BaseHTTPRequestHandler):
+        def do_POST(self) -> None:
+            length = int(self.headers.get("content-length") or 0)
+            captured.append(
+                {
+                    "method": self.command,
+                    "path": self.path,
+                    "body": self.rfile.read(length).decode("utf-8"),
+                    "authorization": self.headers.get("authorization"),
+                    "x-signature": self.headers.get("x-signature"),
+                }
+            )
+            self.send_response(201)
+            self.send_header("content-type", "application/json")
+            self.end_headers()
+            self.wfile.write(b'{"received": true}')
+
+        def log_message(self, *args: object) -> None:
+            return
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return server
+
+
+# --- store -----------------------------------------------------------------
+
+
+def test_store_stats_reports_count_and_newest() -> None:
+    store = MemoryStore()
+    assert store.stats("demo") == (0, None)
+
+    store.add(replace(_record(), created_at=10.0))
+    store.add(replace(_record(), created_at=20.0))
+
+    assert store.stats("demo") == (2, 20.0)
+    assert store.stats("other") == (0, None)
+
+
+# --- hookyard list ---------------------------------------------------------
+
+
+def test_cli_list_requires_a_data_file(monkeypatch, capsys) -> None:
+    monkeypatch.delenv("HOOKYARD_DATA_FILE", raising=False)
+    assert cli_main(["list"]) == 2
+    assert "data file is required" in capsys.readouterr().err
+
+
+def test_cli_list_shows_bins_with_count_pin_and_last(tmp_path, capsys) -> None:
+    path = tmp_path / "store.json"
+    store = JsonFileStore(path)
+    store.add(replace(_record("demo"), created_at=20.0))
+    store.add(replace(_record("demo"), created_at=10.0))
+    store.add(replace(_record("other"), created_at=5.0))
+    store.pin("demo")
+
+    assert cli_main(["list", "--data-file", str(path)]) == 0
+
+    out = capsys.readouterr().out
+    lines = out.splitlines()
+    assert len(lines) == 2
+    demo = next(line for line in lines if line.startswith("demo"))
+    other = next(line for line in lines if line.startswith("other"))
+    assert "2 requests" in demo
+    assert "pinned" in demo
+    assert "last 1970-01-01" in demo  # created_at 20.0 is epoch seconds
+    assert "1 request" in other
+    assert "pinned" not in other
+
+
+def test_cli_list_bins_as_json(tmp_path, capsys) -> None:
+    path = tmp_path / "store.json"
+    store = JsonFileStore(path)
+    store.add(replace(_record("demo"), created_at=20.0))
+    store.pin("demo")
+
+    assert cli_main(["list", "--data-file", str(path), "--json"]) == 0
+
+    data = json.loads(capsys.readouterr().out)
+    assert data == {"bins": [{"id": "demo", "requests": 1, "pinned": True, "last_request": 20.0}]}
+
+
+def test_cli_list_shows_the_newest_requests_of_one_bin(tmp_path, capsys) -> None:
+    path = tmp_path / "store.json"
+    store = JsonFileStore(path)
+    older = _record(body="older body")
+    newer = _record(path="/newer", body="newer body")
+    store.add(older)
+    store.add(newer)
+
+    assert cli_main(["list", "demo", "--data-file", str(path), "--limit", "1"]) == 0
+
+    out = capsys.readouterr().out
+    assert newer.id in out
+    assert older.id not in out
+    assert "/newer" in out
+    # Bodies travel only when asked for.
+    assert "newer body" not in out
+
+
+def test_cli_list_body_and_json_options(tmp_path, capsys) -> None:
+    path = tmp_path / "store.json"
+    record = _record(body="payload here")
+    JsonFileStore(path).add(record)
+
+    assert cli_main(["list", "demo", "--data-file", str(path), "--body"]) == 0
+    assert "payload here" in capsys.readouterr().out
+
+    assert cli_main(["list", "demo", "--data-file", str(path), "--json"]) == 0
+    data = json.loads(capsys.readouterr().out)
+    assert data["bin"] == "demo"
+    assert data["requests"][0]["id"] == record.id
+    assert "body" not in data["requests"][0]
+
+    assert cli_main(["list", "demo", "--data-file", str(path), "--json", "--body"]) == 0
+    data = json.loads(capsys.readouterr().out)
+    assert data["requests"][0]["body"] == "payload here"
+
+
+def test_cli_list_escapes_terminal_control_characters(tmp_path, capsys) -> None:
+    path = tmp_path / "store.json"
+    record = _record(path="/a\x1b[31mb", query="x\ny")
+    JsonFileStore(path).add(record)
+
+    assert cli_main(["list", "demo", "--data-file", str(path)]) == 0
+
+    out = capsys.readouterr().out
+    assert "\x1b" not in out
+    assert "\\x1b[31m" in out
+    assert "x\\ny" in out
+    assert len(out.splitlines()) == 1
+
+
+def test_cli_list_errors(tmp_path, capsys) -> None:
+    path = tmp_path / "store.json"
+    JsonFileStore(path).add(_record())
+
+    assert cli_main(["list", "missing", "--data-file", str(path)]) == 1
+    assert "not found" in capsys.readouterr().err
+
+    assert cli_main(["list", "demo", "--data-file", str(path), "--limit", "0"]) == 2
+    assert "--limit" in capsys.readouterr().err
+
+    broken = tmp_path / "broken.json"
+    broken.write_text("{oops", encoding="utf-8")
+    assert cli_main(["list", "--data-file", str(broken)]) == 2
+    assert "invalid JSON" in capsys.readouterr().err
+
+
+# --- hookyard replay -------------------------------------------------------
+
+
+def _replay_args(path, *extra: str) -> list[str]:
+    return [
+        "replay",
+        "demo",
+        "latest",
+        "--to",
+        "http://127.0.0.1:1/",
+        "--data-file",
+        str(path),
+        *extra,
+    ]
+
+
+def test_cli_replay_requires_a_data_file(monkeypatch, capsys) -> None:
+    monkeypatch.delenv("HOOKYARD_DATA_FILE", raising=False)
+    assert cli_main(["replay", "demo", "latest", "--to", "http://127.0.0.1:1/"]) == 2
+    assert "data file is required" in capsys.readouterr().err
+
+
+def test_cli_replay_sends_the_stored_request(tmp_path, capsys) -> None:
+    captured: list[dict[str, object]] = []
+    server = _serve(captured)
+    try:
+        path = tmp_path / "store.json"
+        record = _record(
+            path="/incoming/webhook",
+            headers={"content-type": "application/json", "x-signature": "abc"},
+            body='{"hello":"world"}',
+        )
+        JsonFileStore(path).add(record)
+        target = f"http://127.0.0.1:{server.server_port}/receive"
+
+        assert (
+            cli_main(["replay", "demo", record.id, "--to", target, "--data-file", str(path)]) == 0
+        )
+
+        out = capsys.readouterr().out
+        assert "201" in out
+        assert '{"received": true}' in out
+        assert captured == [
+            {
+                "method": "POST",
+                "path": "/receive",
+                "body": '{"hello":"world"}',
+                "authorization": None,
+                "x-signature": "abc",
+            }
+        ]
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def test_cli_replay_latest_and_oldest_pick_by_time(tmp_path, capsys) -> None:
+    captured: list[dict[str, object]] = []
+    server = _serve(captured)
+    try:
+        path = tmp_path / "store.json"
+        store = JsonFileStore(path)
+        # Inserted newest first: a file order assumption would pick the wrong one.
+        store.add(replace(_record(body="newest"), created_at=30.0))
+        store.add(replace(_record(body="oldest"), created_at=10.0))
+        target = f"http://127.0.0.1:{server.server_port}/"
+
+        assert cli_main(["replay", "demo", "latest", "--to", target, "--data-file", str(path)]) == 0
+        assert cli_main(["replay", "demo", "oldest", "--to", target, "--data-file", str(path)]) == 0
+
+        assert [entry["body"] for entry in captured] == ["newest", "oldest"]
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def test_cli_replay_an_exact_id_wins_over_a_keyword(tmp_path, capsys) -> None:
+    captured: list[dict[str, object]] = []
+    server = _serve(captured)
+    try:
+        path = tmp_path / "store.json"
+        store = JsonFileStore(path)
+        store.add(replace(_record(body="keyword would send this"), created_at=20.0))
+        store.add(replace(_record(body="exact id wins"), created_at=10.0, id="latest"))
+        target = f"http://127.0.0.1:{server.server_port}/"
+
+        assert cli_main(["replay", "demo", "latest", "--to", target, "--data-file", str(path)]) == 0
+
+        assert captured[0]["body"] == "exact id wins"
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def test_cli_replay_json_output(tmp_path, capsys) -> None:
+    captured: list[dict[str, object]] = []
+    server = _serve(captured)
+    try:
+        path = tmp_path / "store.json"
+        JsonFileStore(path).add(_record())
+        target = f"http://127.0.0.1:{server.server_port}/"
+
+        assert (
+            cli_main(
+                ["replay", "demo", "latest", "--to", target, "--data-file", str(path), "--json"]
+            )
+            == 0
+        )
+
+        data = json.loads(capsys.readouterr().out)
+        assert data["ok"] is True
+        assert data["status"] == 201
+        assert data["body"] == '{"received": true}'
+        headers = {key.lower(): value for key, value in data["headers"].items()}
+        assert headers["content-type"] == "application/json"
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def test_cli_replay_blocks_metadata_and_reports_failures(tmp_path, capsys) -> None:
+    path = tmp_path / "store.json"
+    JsonFileStore(path).add(_record())
+
+    assert (
+        cli_main(
+            [
+                "replay",
+                "demo",
+                "latest",
+                "--to",
+                "http://169.254.169.254/",
+                "--data-file",
+                str(path),
+            ]
+        )
+        == 1
+    )
+    out = capsys.readouterr().out
+    assert "0  http://169.254.169.254/" in out
+    assert "169.254.169.254" in out
+
+    # Nothing listens on port 1: a failed replay is exit 1, not a traceback.
+    assert cli_main(_replay_args(path)) == 1
+    assert "0  http://127.0.0.1:1/" in capsys.readouterr().out
+
+
+def test_cli_replay_unknown_bin_and_request(tmp_path, capsys) -> None:
+    path = tmp_path / "store.json"
+    JsonFileStore(path).add(_record())
+
+    assert (
+        cli_main(
+            ["replay", "other", "latest", "--to", "http://127.0.0.1:1/", "--data-file", str(path)]
+        )
+        == 1
+    )
+    assert "bin 'other' not found" in capsys.readouterr().err
+
+    assert (
+        cli_main(
+            ["replay", "demo", "nope", "--to", "http://127.0.0.1:1/", "--data-file", str(path)]
+        )
+        == 1
+    )
+    assert "request 'nope' not found" in capsys.readouterr().err
+
+
+def test_cli_replay_rejects_bad_targets_and_timeouts(tmp_path, capsys) -> None:
+    path = tmp_path / "store.json"
+    JsonFileStore(path).add(_record())
+
+    for target in (
+        "not-a-url",
+        "ftp://127.0.0.1/x",
+        "http://h:99999/x",
+        "http://user:pass@127.0.0.1/x",
+    ):
+        assert cli_main(["replay", "demo", "latest", "--to", target, "--data-file", str(path)]) == 2
+        assert "--to" in capsys.readouterr().err
+
+    for timeout in ("0", "-1", "nan", "inf"):
+        assert cli_main(_replay_args(path, "--timeout", timeout)) == 2
+        assert "--timeout" in capsys.readouterr().err
