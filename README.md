@@ -554,6 +554,9 @@ It prints only requests that arrive after it starts, oldest first. `--interval`
 sets the poll interval (minimum 0.1 s), `--once` prints one poll and exits,
 `--body` includes payloads, and `--json` prints one JSON object per line.
 `--url` and `--token` also read `HOOKYARD_URL` and `HOOKYARD_TOKEN`.
+Control characters in captured values are shown escaped (`\x1b`, `\r`) so a
+payload cannot recolor or overwrite your terminal; newline and tab stay
+readable, and `--json` output is unchanged.
 
 ## kodyaz umbrella CLI
 

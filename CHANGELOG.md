@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `hookyard tail` escapes terminal control characters in captured values
+  (`\x1b`, `\r`, `\x07`, C1 controls) instead of writing them to the terminal,
+  so a webhook sender cannot recolor, overwrite, or hide the operator's
+  output. Newline and tab are kept, ordinary Unicode is unchanged, and
+  `--json` output is untouched.
+  ([#143](https://github.com/KodYazicam/hookyard/issues/143))
+
 - The generated cURL command quotes the captured HTTP method. A record with a
   crafted method (from an imported archive, a hand-edited data file, or the
   library API) is no longer turned into shell syntax when the command is

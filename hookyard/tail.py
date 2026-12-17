@@ -100,9 +100,20 @@ def fetch_requests(
     return [row for row in rows if isinstance(row, dict) and isinstance(row.get("id"), str)]
 
 
+# Terminal control characters can recolor the screen, move the cursor, or
+# hide earlier output. Keep newline and tab (they cannot rewrite what was
+# printed) and show every other C0/C1 control and DEL as an escape.
+_CONTROL_ESCAPES = {
+    code: f"\\x{code:02x}"
+    for code in (*range(0x20), 0x7F, *range(0x80, 0xA0))
+    if code not in {0x09, 0x0A}
+}
+
+
 def _text(value: object) -> str:
     """Make a captured value safe for a UTF-8 terminal."""
-    return str(value).encode("utf-8", errors="replace").decode("utf-8")
+    text = str(value).encode("utf-8", errors="replace").decode("utf-8")
+    return text.translate(_CONTROL_ESCAPES)
 
 
 def _clock(created_at: object) -> str:
