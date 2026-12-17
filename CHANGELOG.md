@@ -5,7 +5,16 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [1.7.0] - 2026-12-17
+
+A feature and hardening minor for the inspector. Svix / Standard Webhooks
+signatures are now verified on capture and can be re-signed on replay, so a
+receiver can trust a replayed request the same way it trusts the original;
+the archive importer refuses request ids it could never serve; and a batch of
+edge-case fixes hardens data-file loading, OpenAPI 3.1 and JSON parsing,
+access-log redaction, replay hostname errors, and captured path handling.
+
+Related: [#150 - feat: verify and sign Svix webhooks](https://github.com/KodYazicam/hookyard/pull/150), [#152 - fix: keep the URL path when a path query parameter is present](https://github.com/KodYazicam/hookyard/pull/152), [#154 - fix: handle JSON the parser accepts but cannot analyze](https://github.com/KodYazicam/hookyard/pull/154), [#156 - fix: report hostnames the resolver rejects](https://github.com/KodYazicam/hookyard/pull/156), [#158 - fix: redact encoded token names from the access log](https://github.com/KodYazicam/hookyard/pull/158), [#160 - fix: accept union types and surrogate examples in OpenAPI](https://github.com/KodYazicam/hookyard/pull/160), [#162 - fix: do not truncate bins when loading a data file](https://github.com/KodYazicam/hookyard/pull/162), [#164 - fix: reject archive request ids that cannot be addressed](https://github.com/KodYazicam/hookyard/pull/164).
 
 ### Added
 
@@ -13,36 +22,42 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   replay: `--svix-secret` (or `HOOKYARD_SVIX_SECRET`) checks `Svix-Id`,
   `Svix-Timestamp`, and `Svix-Signature` (the `Webhook-*` aliases work too),
   and a replay preset with `"sign": "svix"` sends fresh headers.
-  ([#149](https://github.com/KodYazicam/hookyard/issues/149))
+  ([#150](https://github.com/KodYazicam/hookyard/pull/150), closes
+  [#149](https://github.com/KodYazicam/hookyard/issues/149))
 
 ### Fixed
 
 - Archive import rejects a request id that could never be addressed: ids
   must be URL-safe path segments and must not be one of the reserved static
   route names (`diff`, `export`, `pin`, `share`).
-  ([#163](https://github.com/KodYazicam/hookyard/issues/163))
+  ([#164](https://github.com/KodYazicam/hookyard/pull/164), closes
+  [#163](https://github.com/KodYazicam/hookyard/issues/163))
 
 - Opening a data file no longer truncates every bin to the store's current
   per-bin limit; the next save used to persist that loss. A bin whose value
   is not a list is now reported instead of being silently erased.
-  ([#161](https://github.com/KodYazicam/hookyard/issues/161))
+  ([#162](https://github.com/KodYazicam/hookyard/pull/162), closes
+  [#161](https://github.com/KodYazicam/hookyard/issues/161))
 
 - An OpenAPI 3.1 `type` union (`["string", "null"]`) no longer crashes
   startup: the first non-`null` member is used for the example. A
   path-parameter example containing a lone surrogate is percent-encoded with
   replacement instead of raising `UnicodeEncodeError`.
-  ([#159](https://github.com/KodYazicam/hookyard/issues/159))
+  ([#160](https://github.com/KodYazicam/hookyard/pull/160), closes
+  [#159](https://github.com/KodYazicam/hookyard/issues/159))
 
 - The access log redacts a token query parameter whose name is
   percent-encoded (`?%74oken=…`) or cased differently, matching what the
   server actually authenticates instead of only the literal `token=` text.
-  ([#157](https://github.com/KodYazicam/hookyard/issues/157))
+  ([#158](https://github.com/KodYazicam/hookyard/pull/158), closes
+  [#157](https://github.com/KodYazicam/hookyard/issues/157))
 
 - Replay reports an unresolvable hostname instead of returning a 500 when
   `getaddrinfo` rejects it with `UnicodeError` (an empty or over-long label, a
   surrogate). The attempt now comes back as a normal `{"ok": false}` replay
   failure and is audited with status 0.
-  ([#155](https://github.com/KodYazicam/hookyard/issues/155))
+  ([#156](https://github.com/KodYazicam/hookyard/pull/156), closes
+  [#155](https://github.com/KodYazicam/hookyard/issues/155))
 
 - JSON the standard parser accepts but cannot analyze no longer crashes:
   a capture with an oversized integer answers normally instead of a 500
@@ -50,13 +65,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   data-file, OpenAPI, and preset loaders report a clean error instead of a
   traceback. A deeply nested OpenAPI example is skipped instead of killing
   startup.
-  ([#153](https://github.com/KodYazicam/hookyard/issues/153))
+  ([#154](https://github.com/KodYazicam/hookyard/pull/154), closes
+  [#153](https://github.com/KodYazicam/hookyard/issues/153))
 
 - A `?path=` query parameter no longer replaces the captured request path.
   The catch handler declared `path` in its signature, so on `/b/{bin_id}`
   FastAPI bound it as a query parameter and stored `//admin` instead of `/`.
   The path now comes from the matched route.
-  ([#151](https://github.com/KodYazicam/hookyard/issues/151))
+  ([#152](https://github.com/KodYazicam/hookyard/pull/152), closes
+  [#151](https://github.com/KodYazicam/hookyard/issues/151))
+
+**Full changelog:** [v1.6.0...v1.7.0](https://github.com/KodYazicam/hookyard/compare/v1.6.0...v1.7.0)
 
 ## [1.6.0] - 2026-12-17
 
