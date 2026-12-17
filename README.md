@@ -286,9 +286,10 @@ Pass secrets on the CLI or via env. Each captured request gets `signatures: { gi
 | Stripe | `Stripe-Signature` (`t=…,v1=…`, multiple `v1` allowed) | `--stripe-secret` / `HOOKYARD_STRIPE_SECRET` |
 | Slack | `X-Slack-Request-Timestamp` + `X-Slack-Signature` | `--slack-secret` / `HOOKYARD_SLACK_SECRET` |
 | Discord | `X-Signature-Ed25519` + `X-Signature-Timestamp` | `--discord-public-key` / `HOOKYARD_DISCORD_PUBLIC_KEY` (needs `hookyard[discord]`) |
+| Svix / Standard Webhooks | `Svix-Id` + `Svix-Timestamp` + `Svix-Signature` (`Webhook-*` aliases) | `--svix-secret` / `HOOKYARD_SVIX_SECRET` (the `whsec_…` value) |
 | Any HMAC-SHA256 service | configurable (default `X-Signature`), hex or base64 digest | `--hmac-secret` / `HOOKYARD_HMAC_SECRET` + `--hmac-header` |
 
-GitHub/Stripe/Slack use HMAC compare (timing-safe, equal-length). Stripe timestamps must be within 300 seconds. Slack signs the **raw bytes**, not a UTF-8 round-trip.
+GitHub/Stripe/Slack use HMAC compare (timing-safe, equal-length). Stripe timestamps must be within 300 seconds. Slack signs the **raw bytes**, not a UTF-8 round-trip. Svix (and every Standard Webhooks sender) signs `{id}.{timestamp}.{body}` with the base64-decoded secret; the timestamp must be within 300 seconds and the header may list several space-separated `v1,<base64>` signatures.
 
 Slack's Events API handshake (`{"type": "url_verification", "challenge": "…"}`) is answered with the challenge value, so a request URL can be registered against a bin; the handshake itself is still captured.
 
@@ -357,7 +358,7 @@ Stripe and Slack reject stale signatures, and your local secret is usually diffe
 hookyard --stripe-secret "$STRIPE_WHSEC" --replay-presets ./presets.json
 ```
 
-- Presets never contain secrets. Signing reuses `--github-secret`, `--stripe-secret`, `--slack-secret`, or `--hmac-secret` (`HOOKYARD_*` works too).
+- Presets never contain secrets. Signing reuses `--github-secret`, `--stripe-secret`, `--slack-secret`, `--svix-secret`, or `--hmac-secret` (`HOOKYARD_*` works too).
 - The UI shows a preset picker. Selecting one fills the target and marks it signed; editing the target switches back to a custom replay.
 - `POST /api/bins/{id}/{req}/replay` accepts `{ "preset": "local-stripe" }` instead of `{ "target": … }`.
 - A missing secret fails before any network call. Preset targets still go through the SSRF checks above.
@@ -520,6 +521,7 @@ hookyard --host 127.0.0.1 --port 4242 \
 --stripe-secret
 --slack-secret
 --discord-public-key
+--svix-secret           Svix / Standard Webhooks verification (whsec_… value)
 --hmac-secret           raw HMAC-SHA256 verification (hex or base64 digest)
 --hmac-header           header that carries it (default x-signature; Shopify: x-shopify-hmac-sha256)
 --allow-remote-replay

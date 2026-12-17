@@ -42,6 +42,11 @@ def build_parser() -> argparse.ArgumentParser:
         default=os.environ.get("HOOKYARD_DISCORD_PUBLIC_KEY", ""),
     )
     parser.add_argument(
+        "--svix-secret",
+        default=os.environ.get("HOOKYARD_SVIX_SECRET", ""),
+        help="Verify Svix / Standard Webhooks signatures (the whsec_… value).",
+    )
+    parser.add_argument(
         "--hmac-secret",
         default=os.environ.get("HOOKYARD_HMAC_SECRET", ""),
         help="Verify a raw HMAC-SHA256 signature (hex or base64) on any service.",
@@ -560,6 +565,7 @@ def main(argv: list[str] | None = None) -> int:
             "stripe": args.stripe_secret,
             "slack": args.slack_secret,
             "discord": args.discord_public_key,
+            "svix": args.svix_secret,
             "hmac": args.hmac_secret,
         }.items()
         if v
