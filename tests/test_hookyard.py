@@ -1036,6 +1036,29 @@ def test_api_rejects_invalid_method_filter() -> None:
     assert "method" in res.json()["error"]
 
 
+@pytest.mark.parametrize(
+    ("content", "headers", "shown"),
+    [
+        # json.loads keeps an escaped lone surrogate; encoding replaces it.
+        (b'"\\ud800"', {"content-type": "application/json"}, "?"),
+        # json.loads accepts these non-finite numbers.
+        (b"NaN", {"content-type": "application/json"}, "nan"),
+        (b"Infinity", {"content-type": "application/json"}, "inf"),
+        # A raw body is arbitrary bytes, not UTF-8 text.
+        (b"\xff\xfe", {"content-type": "text/plain"}, "\ufffd\ufffd"),
+    ],
+)
+def test_api_answers_422_for_unrenderable_invalid_bodies(
+    content: bytes, headers: dict[str, str], shown: str
+) -> None:
+    # The validation detail echoes the input; encoding it used to crash the
+    # default handler into a 500 (surrogate, NaN, non-UTF-8 bytes).
+    client = TestClient(create_app(), raise_server_exceptions=False)
+    res = client.post("/api/bins", content=content, headers=headers)
+    assert res.status_code == 422
+    assert res.json()["detail"][0]["input"] == shown
+
+
 def test_api_limit_filter() -> None:
     client = TestClient(create_app())
     for i in range(5):
