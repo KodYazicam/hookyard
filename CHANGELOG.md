@@ -5,6 +5,18 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- `hookyard tail` no longer reprints requests it has already shown once a bin
+  reaches the API's newest-N window: the id window dropped the newest
+  remembered id (still visible) instead of the oldest one that left, so every
+  new request pushed another old one back into "new". Ids are now kept only
+  while they are inside the latest poll's window, which also stays correct
+  when a request is deleted from the middle of a bin.
+  ([#165](https://github.com/KodYazicam/hookyard/issues/165))
+
 ## [1.7.0] - 2026-12-17
 
 A feature and hardening minor for the inspector. Svix / Standard Webhooks

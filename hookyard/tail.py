@@ -11,8 +11,7 @@ import http.client
 import json
 import math
 import time
-from collections import deque
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from typing import Any
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote, urlsplit
@@ -146,19 +145,20 @@ class _RecentIds:
     """Ids still inside the API's newest-N window.
 
     The API never returns more than ``REQUEST_LIMIT`` rows, so an id that
-    fell out of this window cannot reappear. Bounding it keeps a tail that
-    runs for days from growing one set entry per captured request.
+    fell out of this window cannot reappear. Keeping the set intersected with
+    the latest poll bounds it for a tail that runs for days, without assuming
+    row order (the API returns newest first) or that only the oldest request
+    leaves (a request can be deleted from the middle of a bin).
     """
 
-    def __init__(self, limit: int = REQUEST_LIMIT) -> None:
-        self._order: deque[str] = deque(maxlen=limit)
+    def __init__(self) -> None:
         self._seen: set[str] = set()
 
     def add(self, ident: str) -> None:
-        if len(self._order) == self._order.maxlen:
-            self._seen.discard(self._order[0])
-        self._order.append(ident)
         self._seen.add(ident)
+
+    def retain(self, idents: Iterable[str]) -> None:
+        self._seen.intersection_update(idents)
 
     def __contains__(self, ident: object) -> bool:
         return ident in self._seen
@@ -198,6 +198,10 @@ def follow(
             seen.add(row["id"])
             # ensure_ascii keeps a captured surrogate from breaking stdout.
             write(json.dumps(row) if as_json else format_request(row, include_body=include_body))
+        # Forget ids that left the window: they can never reappear. This also
+        # handles a request deleted from the middle of a bin, which a plain
+        # sliding window of the newest ids would remember incorrectly.
+        seen.retain(row["id"] for row in rows)
         if once:
             return 0
         sleep(interval)
