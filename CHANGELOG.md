@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The live feed accepts the same origin spelled with or without a default
+  port (`https://example.com` vs `X-Forwarded-Host: example.com:443`), which
+  a reverse proxy may send either way, while still rejecting a page on a
+  different port. A client frame that is not text (binary, or a JSON object)
+  is ignored instead of raising `KeyError` and logging a traceback.
+  ([#169](https://github.com/KodYazicam/hookyard/issues/169))
+
 - Large API reads run in the threadpool like captures and mutations:
   listing/searching a bin, reading one request (and pretty-printing it),
   diffing two, exporting an archive, and rendering a share snapshot now
