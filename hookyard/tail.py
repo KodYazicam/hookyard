@@ -109,8 +109,13 @@ _CONTROL_ESCAPES = {
 }
 
 
-def _text(value: object) -> str:
-    """Make a captured value safe for a UTF-8 terminal."""
+def text_safe(value: object) -> str:
+    """Make a captured value safe for a UTF-8 terminal.
+
+    Keeps newline and tab readable; every other control character is escaped.
+    Shared by ``hookyard tail`` and the offline ``hookyard list`` output so a
+    crafted payload can never recolor or move the cursor.
+    """
     text = str(value).encode("utf-8", errors="replace").decode("utf-8")
     return text.translate(_CONTROL_ESCAPES)
 
@@ -126,18 +131,18 @@ def _clock(created_at: object) -> str:
 
 def format_request(row: dict[str, Any], *, include_body: bool) -> str:
     """One human-readable line (plus the body when asked)."""
-    path = _text(row.get("path") or "/")
+    path = text_safe(row.get("path") or "/")
     query = row.get("query")
     if query:
-        path += f"?{_text(query)}"
+        path += f"?{text_safe(query)}"
     line = (
         f"{_clock(row.get('created_at'))}  "
-        f"{_text(row.get('method') or '?'):<7} "
-        f"{path}  [{_text(row.get('id'))}]"
+        f"{text_safe(row.get('method') or '?'):<7} "
+        f"{path}  [{text_safe(row.get('id'))}]"
     )
     body = row.get("body")
     if include_body and body:
-        line += "\n" + _text(body)
+        line += "\n" + text_safe(body)
     return line
 
 

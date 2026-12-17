@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `hookyard list [bin]` shows the bins in a data file (request count, pin
+  state, newest capture) or one bin's newest requests, and
+  `hookyard replay <bin> <request> --to URL` re-sends one stored request with
+  the same SSRF-safe replay as the inspector. `request` is an id or
+  `latest`/`oldest` (an exact id wins); public targets need `--allow-remote`,
+  metadata addresses stay blocked, and neither command writes the data file.
+  ([#180](https://github.com/KodYazicam/hookyard/pull/180), closes
+  [#177](https://github.com/KodYazicam/hookyard/issues/177))
+
 ### Fixed
 
 - The startup banner brackets an IPv6 `--host` (`http://[::1]:4242`), so the

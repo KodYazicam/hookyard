@@ -1,9 +1,12 @@
 from __future__ import annotations
 
 import argparse
+import json
+import math
 import os
 import re
 import sys
+import time
 from urllib.parse import urlsplit
 
 from .audit import resolve_replay_rate_limit
@@ -19,7 +22,8 @@ def build_parser() -> argparse.ArgumentParser:
         prog="hookyard",
         description="Local webhook inspector. Catch, inspect, verify, replay.",
         epilog=(
-            "Commands: hookyard mcp, export, import, share, tail, prune, pin, purge. "
+            "Commands: hookyard mcp, export, import, share, tail, list, replay, "
+            "prune, pin, purge. "
             'MCP server: hookyard mcp (install with: pip install "hookyard[mcp]")'
         ),
     )
@@ -352,6 +356,221 @@ def _tail_command(argv: list[str]) -> int:
         return 0
 
 
+def _format_time(created_at: float) -> str:
+    """Render a capture timestamp in local time, tolerating absurd values."""
+    try:
+        return time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(created_at))
+    except (OverflowError, OSError, ValueError):
+        return "unknown time"
+
+
+def _one_line(value: object) -> str:
+    """Escape a captured value for a single terminal line."""
+    from .tail import text_safe
+
+    return text_safe(value).replace("\n", "\\n").replace("\t", "\\t")
+
+
+def _list_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="hookyard list",
+        description="List the bins in a data file, or the newest requests of one bin.",
+    )
+    parser.add_argument(
+        "--data-file",
+        default=os.environ.get("HOOKYARD_DATA_FILE", ""),
+        help="data file to read (or HOOKYARD_DATA_FILE)",
+    )
+    parser.add_argument("bin", nargs="?", help="bin id; omit to list every bin")
+    parser.add_argument(
+        "--limit",
+        type=int,
+        default=20,
+        help="max requests to show for one bin (default: 20)",
+    )
+    parser.add_argument("--body", action="store_true", help="include request bodies")
+    parser.add_argument("--json", action="store_true", help="machine-readable output")
+    return parser
+
+
+def _list_command(argv: list[str]) -> int:
+    args = _list_parser().parse_args(argv)
+    if not args.data_file:
+        print(
+            "error: a data file is required; pass --data-file or HOOKYARD_DATA_FILE",
+            file=sys.stderr,
+        )
+        return 2
+    if args.limit < 1:
+        print("error: --limit must be >= 1", file=sys.stderr)
+        return 2
+
+    from .persist import JsonFileStore
+    from .tail import text_safe
+
+    try:
+        store = JsonFileStore(args.data_file)
+    except (OSError, ValueError) as error:
+        print(f"error: {error}", file=sys.stderr)
+        return 2
+
+    if args.bin is None:
+        summaries = []
+        for bin_id in store.bins():
+            count, last = store.stats(bin_id)
+            summaries.append(
+                {
+                    "id": bin_id,
+                    "requests": count,
+                    "pinned": store.is_pinned(bin_id),
+                    "last_request": last,
+                }
+            )
+        if args.json:
+            print(json.dumps({"bins": summaries}, indent=2))
+            return 0
+        width = max((len(entry["id"]) for entry in summaries), default=0)
+        for entry in summaries:
+            last = (
+                _format_time(entry["last_request"])
+                if entry["last_request"] is not None
+                else "no requests"
+            )
+            pin = "pinned" if entry["pinned"] else "      "
+            count = f"{entry['requests']} request" + ("" if entry["requests"] == 1 else "s")
+            print(f"{_one_line(entry['id']):<{width}}  {count:>12}  {pin}  last {last}")
+        return 0
+
+    if args.bin not in store.bins():
+        print(f"error: bin {args.bin!r} not found in {args.data_file}", file=sys.stderr)
+        return 1
+    records = store.list(args.bin, limit=min(args.limit, store.limit))
+    if args.json:
+        rows = []
+        for record in records:
+            data = record.to_dict()
+            if not args.body:
+                data.pop("body", None)
+            rows.append(data)
+        print(json.dumps({"bin": args.bin, "requests": rows}, indent=2))
+        return 0
+
+    for record in records:
+        query = f"?{record.query}" if record.query else ""
+        print(
+            f"{_one_line(record.id)}  {_one_line(record.method):<7} "
+            f"{_one_line(record.path)}{_one_line(query)}  "
+            f"{_format_time(record.created_at)}  {record.size} B"
+        )
+        if args.body and record.body:
+            print(text_safe(record.body))
+    return 0
+
+
+def _replay_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="hookyard replay",
+        description=(
+            "Replay one stored request to a target URL. The target goes through the "
+            "same SSRF checks as the inspector's replay."
+        ),
+    )
+    parser.add_argument(
+        "--data-file",
+        default=os.environ.get("HOOKYARD_DATA_FILE", ""),
+        help="data file holding the request (or HOOKYARD_DATA_FILE)",
+    )
+    parser.add_argument("bin", help="bin id")
+    parser.add_argument("request", help="request id, or 'latest' / 'oldest'")
+    parser.add_argument("--to", required=True, metavar="URL", help="http(s) target URL")
+    parser.add_argument(
+        "--allow-remote",
+        action="store_true",
+        help="allow public hosts (metadata addresses stay blocked)",
+    )
+    parser.add_argument(
+        "--timeout",
+        type=float,
+        default=10.0,
+        help="network timeout in seconds (default: 10)",
+    )
+    parser.add_argument("--json", action="store_true", help="print the full result as JSON")
+    return parser
+
+
+def _replay_command(argv: list[str]) -> int:
+    args = _replay_parser().parse_args(argv)
+    if not args.data_file:
+        print(
+            "error: a data file is required; pass --data-file or HOOKYARD_DATA_FILE",
+            file=sys.stderr,
+        )
+        return 2
+    if not math.isfinite(args.timeout) or args.timeout <= 0:
+        print("error: --timeout must be a positive number of seconds", file=sys.stderr)
+        return 2
+    try:
+        parts = urlsplit(args.to)
+        # Accessing .port validates a numeric, in-range port.
+        _ = parts.port
+    except ValueError:
+        parts = None
+    if parts is None or parts.scheme not in {"http", "https"} or not parts.netloc:
+        print(f"error: --to must be an http(s) URL (got {args.to!r})", file=sys.stderr)
+        return 2
+    if parts.username or parts.password:
+        print(
+            "error: --to must not contain credentials; send them as headers instead",
+            file=sys.stderr,
+        )
+        return 2
+
+    from .persist import JsonFileStore
+    from .replay import replay
+    from .tail import text_safe
+
+    try:
+        store = JsonFileStore(args.data_file)
+    except (OSError, ValueError) as error:
+        print(f"error: {error}", file=sys.stderr)
+        return 2
+    if args.bin not in store.bins():
+        print(f"error: bin {args.bin!r} not found in {args.data_file}", file=sys.stderr)
+        return 1
+    record = store.get(args.bin, args.request)
+    if record is None and args.request in {"latest", "oldest"}:
+        rows = store.list(args.bin, limit=store.limit)
+        if rows:
+            # Do not assume file order: pick by capture time.
+            record = (
+                max(rows, key=lambda row: row.created_at)
+                if args.request == "latest"
+                else min(rows, key=lambda row: row.created_at)
+            )
+    if record is None:
+        print(
+            f"error: request {args.request!r} not found in bin {args.bin!r}",
+            file=sys.stderr,
+        )
+        return 1
+
+    result = replay(
+        record,
+        args.to,
+        timeout=args.timeout,
+        allow_remote=args.allow_remote,
+    )
+    if args.json:
+        print(json.dumps(result, indent=2))
+    else:
+        print(f"{result.get('status') or 0}  {args.to}")
+        body = result.get("body")
+        if body:
+            print()
+            print(text_safe(body))
+    return 0 if result.get("ok") else 1
+
+
 def _prune_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="hookyard prune",
@@ -552,6 +771,10 @@ def main(argv: list[str] | None = None) -> int:
         return _share_command(raw[1:])
     if raw and raw[0] == "tail":
         return _tail_command(raw[1:])
+    if raw and raw[0] == "list":
+        return _list_command(raw[1:])
+    if raw and raw[0] == "replay":
+        return _replay_command(raw[1:])
     if raw and raw[0] == "prune":
         return _prune_command(raw[1:])
     if raw and raw[0] == "pin":
