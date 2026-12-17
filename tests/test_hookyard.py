@@ -1469,6 +1469,43 @@ def test_api_mutations_run_off_the_event_loop() -> None:
     assert [name for name, on_loop in store.calls if on_loop] == []
 
 
+def test_api_reads_run_off_the_event_loop() -> None:
+    class RecordingStore(MemoryStore):
+        def __init__(self) -> None:
+            super().__init__()
+            self.calls: list[tuple[str, bool]] = []
+
+        def _record(self, name: str) -> None:
+            try:
+                asyncio.get_running_loop()
+            except RuntimeError:
+                on_loop = False
+            else:
+                on_loop = True
+            self.calls.append((name, on_loop))
+
+        def list(self, bin_id, limit=100, q=None, method=None):  # type: ignore[no-untyped-def]
+            self._record("list")
+            return super().list(bin_id, limit=limit, q=q, method=method)
+
+        def get(self, bin_id, request_id):  # type: ignore[no-untyped-def]
+            self._record("get")
+            return super().get(bin_id, request_id)
+
+    store = RecordingStore()
+    client = TestClient(create_app(store=store))
+    first = store.add(new_record("demo", "POST", "/", "", {}, "{}", "127.0.0.1"))
+    second = store.add(new_record("demo", "POST", "/other", "", {}, "{}", "127.0.0.1"))
+    store.calls.clear()
+    assert client.get("/api/bins/demo").status_code == 200
+    assert client.get(f"/api/bins/demo/{first.id}").status_code == 200
+    assert client.get(f"/api/bins/demo/diff?left={first.id}&right={second.id}").status_code == 200
+    assert client.get("/api/bins/demo/export").status_code == 200
+    assert client.get("/api/bins/demo/share").status_code == 200
+    assert [name for name, _ in store.calls] == ["list", "get", "get", "get", "list", "list"]
+    assert [name for name, on_loop in store.calls if on_loop] == []
+
+
 def test_json_store_deletes_a_request_from_the_file(tmp_path) -> None:
     path = tmp_path / "store.json"
     store = JsonFileStore(path)

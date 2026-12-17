@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Large API reads run in the threadpool like captures and mutations:
+  listing/searching a bin, reading one request (and pretty-printing it),
+  diffing two, exporting an archive, and rendering a share snapshot now
+  serialize their response off the event loop. A full bin can no longer
+  stall captures, `/health`, or the live feed while it is read.
+  ([#167](https://github.com/KodYazicam/hookyard/issues/167))
+
 - `hookyard tail` no longer reprints requests it has already shown once a bin
   reaches the API's newest-N window: the id window dropped the newest
   remembered id (still visible) instead of the oldest one that left, so every
