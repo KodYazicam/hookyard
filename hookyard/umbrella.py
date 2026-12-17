@@ -53,6 +53,10 @@ def main(argv: list[str] | None = None) -> int:
 
 
 def _openapi(argv: list[str]) -> int:
+    # CLI text can carry a lone surrogate from spec content or an undecodable
+    # path; the terminal helper keeps every printed line encodable.
+    from .tail import text_safe
+
     parser = argparse.ArgumentParser(
         prog="kodyaz openapi",
         description=(
@@ -76,7 +80,7 @@ def _openapi(argv: list[str]) -> int:
     try:
         document = load_spec(args.spec)
     except ValueError as error:
-        print(f"kodyaz openapi: {error}", file=sys.stderr)
+        print(f"kodyaz openapi: {text_safe(error)}", file=sys.stderr)
         return 2
 
     found = operations(document, args.base_url or None)
@@ -100,14 +104,14 @@ def _openapi(argv: list[str]) -> int:
         label = f"{operation.method} {operation.path}"
         if operation.operation_id:
             label += f"  [{operation.operation_id}]"
-        print(label)
+        print(text_safe(label))
         if operation.summary:
-            print(f"  summary: {operation.summary}")
-        print(f"  target: {operation.target or '(no absolute server URL)'}")
+            print(f"  summary: {text_safe(operation.summary)}")
+        print(f"  target: {text_safe(operation.target or '(no absolute server URL)')}")
         if operation.body:
             print("  body:")
             for line in operation.body.splitlines():
-                print(f"    {line}")
+                print(f"    {text_safe(line)}")
         print()
     return 0
 

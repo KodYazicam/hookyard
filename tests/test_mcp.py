@@ -430,6 +430,21 @@ def test_main_exits_quietly_on_ctrl_c(
     assert capsys.readouterr().err == ""
 
 
+def test_main_reports_unencodable_errors(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("HOOKYARD_URL", "http://127.0.0.1:4242")
+
+    def broken() -> None:
+        raise RuntimeError("cannot start \ud800")
+
+    monkeypatch.setattr(mcp, "build_server", broken)
+    assert mcp.main([]) == 1
+    err = capsys.readouterr().err
+    assert "cannot start" in err
+    assert "\ud800" not in err
+
+
 def test_request_rejects_oversized_responses(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
