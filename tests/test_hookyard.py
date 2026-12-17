@@ -1082,6 +1082,16 @@ def test_ordinary_tokens_are_remembered_in_a_cookie() -> None:
         ("null", "127.0.0.1:4242", False),
         ("http://example.com", "example.com, proxy.local", True),
         ("http://example.com", "", False),
+        # A proxy may spell the default port explicitly or omit it.
+        ("http://127.0.0.1", "127.0.0.1:80", True),
+        ("http://127.0.0.1:80", "127.0.0.1", True),
+        ("https://example.com", "example.com:443", True),
+        ("https://example.com:8443", "example.com:8443", True),
+        ("http://[::1]", "[::1]:80", True),
+        # A Host without a port still means the scheme's default port.
+        ("http://127.0.0.1:3000", "127.0.0.1", False),
+        ("http://127.0.0.1", "127.0.0.1:3000", False),
+        ("http://127.0.0.1:4242", "127.0.0.1:notaport", False),
     ],
 )
 def test_origin_allowed(origin: str | None, host: str, expected: bool) -> None:
@@ -1130,11 +1140,19 @@ def test_websocket_auth_rejects_bad_tokens(url, kwargs) -> None:
         pass
 
 
-def test_websocket_receive_error_still_unregisters_the_client() -> None:
+def test_websocket_ignores_non_text_frames_and_unregisters_on_close() -> None:
     app = create_app()
     client = TestClient(app)
-    with pytest.raises(KeyError), client.websocket_connect("/ws") as ws:
+    with client.websocket_connect("/ws") as ws:
+        # The feed is server-to-client: a binary or JSON frame is ignored
+        # instead of raising KeyError from receive_text().
         ws.send_bytes(b"binary")
+        ws.send_json({"type": "ignored"})
+        ws.send_text("ping")
+    for _ in range(100):
+        if not app.state.hub.clients:
+            break
+        time.sleep(0.01)
     assert app.state.hub.clients == []
 
 

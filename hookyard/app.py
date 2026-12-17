@@ -6,7 +6,7 @@ import json
 import re
 from pathlib import Path
 from typing import Annotated, Any
-from urllib.parse import urlparse
+from urllib.parse import urlparse, urlsplit
 
 from fastapi import Body, FastAPI, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import HTMLResponse, JSONResponse, Response
@@ -134,6 +134,11 @@ def _origin_allowed(origin: str | None, host: str) -> bool:
     only browsers can be tricked into opening a cross-site socket. The
     X-Forwarded-Host fallback keeps the UI working behind a reverse proxy that
     rewrites Host.
+
+    Hostnames are compared, then ports: a Host header without a port means the
+    origin scheme's default port, and an explicit default port matches an
+    omitted one (``example.com:443`` vs ``https://example.com``), because a
+    proxy may spell the same origin either way.
     """
     if origin is None:
         return True
@@ -143,8 +148,22 @@ def _origin_allowed(origin: str | None, host: str) -> bool:
         return False
     if parts.scheme not in {"http", "https"} or not parts.netloc:
         return False
-    expected = (host.split(",", 1)[0] or "").strip().lower()
-    return bool(expected) and parts.netloc.lower() == expected
+    expected = (host.split(",", 1)[0] or "").strip()
+    if not expected:
+        return False
+    try:
+        expected_parts = urlsplit(f"//{expected}")
+        expected_port = expected_parts.port
+    except ValueError:
+        return False
+    expected_host = expected_parts.hostname
+    if not expected_host or parts.hostname is None:
+        return False
+    if parts.hostname.lower() != expected_host.lower():
+        return False
+    default_port = 443 if parts.scheme == "https" else 80
+    origin_port = parts.port or default_port
+    return origin_port == (expected_port if expected_port is not None else default_port)
 
 
 def _token_ok(request: Request, token: str | None) -> bool:
@@ -582,12 +601,17 @@ def create_app(
         await hub.connect(ws)
         try:
             while True:
-                await ws.receive_text()
+                message = await ws.receive()
+                if message["type"] == "websocket.disconnect":
+                    break
+                # The feed is server-to-client: text and binary frames from the
+                # client are both ignored. receive_text() would raise KeyError
+                # on a binary frame and log a traceback.
         except WebSocketDisconnect:
             pass
         finally:
-            # A binary frame or any other receive error also ends the loop;
-            # never leave the socket registered in the hub.
+            # Any receive error also ends the loop; never leave the socket
+            # registered in the hub.
             hub.disconnect(ws)
 
     @app.api_route(
