@@ -5,22 +5,13 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [1.8.0] - 2026-12-17
+## [1.9.0] - 2026-12-17
 
-An offline-CLI minor. A data file can now be inspected and replayed without starting the inspector: `hookyard list` shows bins or one bin's newest requests, and `hookyard replay` re-sends one stored request through the existing SSRF-safe replay path. Three fixes come with it: an IPv6 host is bracketed in the startup banner, an OpenAPI path item written as `$ref` contributes its operations, and the new read commands exit quietly when their reader closes the pipe.
+An offline-CLI diff minor. Two stored requests can now be compared from the terminal with `hookyard diff`, without starting the inspector or writing the data file. Two terminal fixes come with it: a timeout the platform cannot represent is reported as a failed replay or a `TailError` instead of an uncaught `OverflowError`, and CLI output that UTF-8 cannot encode is replaced instead of crashing with `UnicodeEncodeError`.
 
-Related: [#178 - fix: bracket an IPv6 host in the startup banner](https://github.com/KodYazicam/hookyard/pull/178), [#179 - fix: resolve a path item $ref when extracting OpenAPI operations](https://github.com/KodYazicam/hookyard/pull/179), [#180 - feat: list a data file and replay one request from the CLI](https://github.com/KodYazicam/hookyard/pull/180), [#182 - fix: exit quietly when a CLI reader closes the pipe](https://github.com/KodYazicam/hookyard/pull/182).
+Related: [#188 - feat: diff two stored requests from the CLI](https://github.com/KodYazicam/hookyard/pull/188), [#186 - fix: report an unrepresentable timeout or tail interval cleanly](https://github.com/KodYazicam/hookyard/pull/186), [#184 - fix: keep CLI output printable when text is not UTF-8 encodable](https://github.com/KodYazicam/hookyard/pull/184).
 
 ### Added
-
-- `hookyard list [bin]` shows the bins in a data file (request count, pin
-  state, newest capture) or one bin's newest requests, and
-  `hookyard replay <bin> <request> --to URL` re-sends one stored request with
-  the same SSRF-safe replay as the inspector. `request` is an id or
-  `latest`/`oldest` (an exact id wins); public targets need `--allow-remote`,
-  metadata addresses stay blocked, and neither command writes the data file.
-  ([#180](https://github.com/KodYazicam/hookyard/pull/180), closes
-  [#177](https://github.com/KodYazicam/hookyard/issues/177))
 
 - `hookyard diff <bin> <left> <right>` compares two stored requests from the
   terminal: changed scalar fields, header additions/removals/changes, and a
@@ -45,6 +36,25 @@ Related: [#178 - fix: bracket an IPv6 host in the startup banner](https://github
   same problem.
   ([#184](https://github.com/KodYazicam/hookyard/pull/184), closes
   [#183](https://github.com/KodYazicam/hookyard/issues/183))
+
+## [1.8.0] - 2026-12-17
+
+An offline-CLI minor. A data file can now be inspected and replayed without starting the inspector: `hookyard list` shows bins or one bin's newest requests, and `hookyard replay` re-sends one stored request through the existing SSRF-safe replay path. Three fixes come with it: an IPv6 host is bracketed in the startup banner, an OpenAPI path item written as `$ref` contributes its operations, and the new read commands exit quietly when their reader closes the pipe.
+
+Related: [#178 - fix: bracket an IPv6 host in the startup banner](https://github.com/KodYazicam/hookyard/pull/178), [#179 - fix: resolve a path item $ref when extracting OpenAPI operations](https://github.com/KodYazicam/hookyard/pull/179), [#180 - feat: list a data file and replay one request from the CLI](https://github.com/KodYazicam/hookyard/pull/180), [#182 - fix: exit quietly when a CLI reader closes the pipe](https://github.com/KodYazicam/hookyard/pull/182).
+
+### Added
+
+- `hookyard list [bin]` shows the bins in a data file (request count, pin
+  state, newest capture) or one bin's newest requests, and
+  `hookyard replay <bin> <request> --to URL` re-sends one stored request with
+  the same SSRF-safe replay as the inspector. `request` is an id or
+  `latest`/`oldest` (an exact id wins); public targets need `--allow-remote`,
+  metadata addresses stay blocked, and neither command writes the data file.
+  ([#180](https://github.com/KodYazicam/hookyard/pull/180), closes
+  [#177](https://github.com/KodYazicam/hookyard/issues/177))
+
+### Fixed
 
 - The startup banner brackets an IPv6 `--host` (`http://[::1]:4242`), so the
   printed UI and catch URLs are valid for a browser or curl instead of the
