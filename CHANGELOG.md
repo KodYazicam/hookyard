@@ -26,6 +26,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   ([#174](https://github.com/KodYazicam/hookyard/pull/174), closes
   [#173](https://github.com/KodYazicam/hookyard/issues/173))
 
+- The startup banner brackets an IPv6 `--host` (`http://[::1]:4242`), so the
+  printed UI and catch URLs are valid for a browser or curl instead of the
+  unparsable `http://::1:4242`.
+  ([#178](https://github.com/KodYazicam/hookyard/pull/178), closes
+  [#175](https://github.com/KodYazicam/hookyard/issues/175))
+
 ## [1.7.1] - 2026-12-17
 
 A correctness patch for the live feed and the HTTP API. A broadcast is now
