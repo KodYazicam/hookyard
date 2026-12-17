@@ -5,7 +5,11 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [1.8.0] - 2026-12-17
+
+An offline-CLI minor. A data file can now be inspected and replayed without starting the inspector: `hookyard list` shows bins or one bin's newest requests, and `hookyard replay` re-sends one stored request through the existing SSRF-safe replay path. Three fixes come with it: an IPv6 host is bracketed in the startup banner, an OpenAPI path item written as `$ref` contributes its operations, and the new read commands exit quietly when their reader closes the pipe.
+
+Related: [#178 - fix: bracket an IPv6 host in the startup banner](https://github.com/KodYazicam/hookyard/pull/178), [#179 - fix: resolve a path item $ref when extracting OpenAPI operations](https://github.com/KodYazicam/hookyard/pull/179), [#180 - feat: list a data file and replay one request from the CLI](https://github.com/KodYazicam/hookyard/pull/180), [#182 - fix: exit quietly when a CLI reader closes the pipe](https://github.com/KodYazicam/hookyard/pull/182).
 
 ### Added
 
