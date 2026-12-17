@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import contextlib
 import http.client
 import ipaddress
 import json
@@ -154,6 +155,37 @@ def host_allowed(hostname: str, allow_remote: bool) -> tuple[bool, str]:
         if _ip_is_blocked(ip, allow_remote):
             return False, f"{host} resolved to blocked address {ip}"
     return True, ""
+
+
+def _close_quietly(response: Any) -> None:
+    """Close a response without masking the error that is already reported."""
+    with contextlib.suppress(Exception):
+        response.close()
+
+
+def _timeout_problem(timeout: float) -> str | None:
+    """Return why a socket timeout cannot be used, or None when it can.
+
+    ``socket.create_connection()`` creates the socket before it applies the
+    timeout, so a value the platform cannot represent (a huge float overflows
+    ``time_t``) raises ``OverflowError`` while that socket is open and only
+    the garbage collector closes it. Converting the same value on a
+    throwaway socket reports the failure without opening a connection.
+    """
+    try:
+        probe = socket.socket()
+    except OSError:
+        # No socket to test with: let the real attempt report its error.
+        return None
+    try:
+        probe.settimeout(timeout)
+    except OverflowError:
+        return "timeout is too large"
+    except (TypeError, ValueError):
+        return "timeout is invalid"
+    finally:
+        probe.close()
+    return None
 
 
 def _origin(url: str) -> tuple[str, str, int] | None:
@@ -341,6 +373,9 @@ def replay(
                 "(pass allow_remote to override public IPs; metadata stays blocked)"
             ),
         }
+    problem = _timeout_problem(timeout)
+    if problem is not None:
+        return {"ok": False, "status": 0, "headers": {}, "body": problem}
     headers = {
         k: v
         for k, v in record.headers.items()
@@ -367,14 +402,25 @@ def replay(
                 ),
             }
     except urllib.error.HTTPError as error:
-        payload = error.read(MAX_RESPONSE_BODY)
-        encoding = error.headers.get("Content-Encoding") if error.headers else None
-        return {
-            "ok": False,
-            "status": error.code,
-            "headers": dict(error.headers.items()) if error.headers else {},
-            "body": _decode_content(payload, encoding).decode("utf-8", errors="replace"),
-        }
+        status = error.code
+        try:
+            payload = error.read(MAX_RESPONSE_BODY)
+            encoding = error.headers.get("Content-Encoding") if error.headers else None
+            return {
+                "ok": False,
+                "status": status,
+                "headers": dict(error.headers.items()) if error.headers else {},
+                "body": _decode_content(payload, encoding).decode("utf-8", errors="replace"),
+            }
+        except (TimeoutError, OSError, http.client.HTTPException, ValueError) as read_error:
+            # A stalled, reset, or garbage error response is a failed replay
+            # like any other; it must not escape the library.
+            logger.warning("replay failed for %s: %s", hostname, read_error)
+            return {"ok": False, "status": status, "headers": {}, "body": "replay failed"}
+        finally:
+            # The body is capped, so a larger error response is not read to
+            # the end: close the connection instead of leaving it to the GC.
+            _close_quietly(error)
     except urllib.error.URLError as error:
         logger.warning("replay failed for %s: %s", hostname, error.reason)
         return {"ok": False, "status": 0, "headers": {}, "body": "replay failed"}
@@ -383,11 +429,6 @@ def replay(
         # are not wrapped in URLError by urllib.
         logger.warning("replay failed for %s: %s", hostname, error)
         return {"ok": False, "status": 0, "headers": {}, "body": "replay failed"}
-    except OverflowError:
-        # A finite timeout past the platform's time_t range: settimeout()
-        # raises before any connection is made.
-        logger.warning("replay timeout is too large for %s", hostname)
-        return {"ok": False, "status": 0, "headers": {}, "body": "timeout is too large"}
 
 
 def pretty_json(text: str) -> str:

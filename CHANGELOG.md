@@ -5,6 +5,18 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- A failed replay always releases its connection: a timeout the platform
+  cannot represent is rejected before a socket is created, an error response
+  is closed even when its body was not read to the end, and a stalled or reset
+  error body becomes a normal failed-replay result instead of an escaping
+  `TimeoutError`.
+  ([#190](https://github.com/KodYazicam/hookyard/pull/190), closes
+  [#189](https://github.com/KodYazicam/hookyard/issues/189))
+
 ## [1.9.0] - 2026-12-17
 
 An offline-CLI diff minor. Two stored requests can now be compared from the terminal with `hookyard diff`, without starting the inspector or writing the data file. Two terminal fixes come with it: a timeout the platform cannot represent is reported as a failed replay or a `TailError` instead of an uncaught `OverflowError`, and CLI output that UTF-8 cannot encode is replaced instead of crashing with `UnicodeEncodeError`.
