@@ -179,6 +179,28 @@ def test_cli_list_errors(tmp_path, capsys) -> None:
     assert "invalid JSON" in capsys.readouterr().err
 
 
+class _BrokenStdout:
+    """stdout whose reader has gone away, like ``hookyard list | head``."""
+
+    def write(self, *_args: object) -> int:
+        raise BrokenPipeError
+
+    def flush(self) -> None:
+        return
+
+    def fileno(self) -> int:
+        raise OSError("closed")
+
+
+def test_cli_list_exits_quietly_on_a_closed_pipe(tmp_path, monkeypatch) -> None:
+    path = tmp_path / "store.json"
+    JsonFileStore(path).add(_record())
+    monkeypatch.setattr("sys.stdout", _BrokenStdout())
+
+    # A closed reader is a normal stop, not a traceback.
+    assert cli_main(["list", "--data-file", str(path)]) == 0
+
+
 # --- hookyard replay -------------------------------------------------------
 
 
@@ -345,6 +367,22 @@ def test_cli_replay_unknown_bin_and_request(tmp_path, capsys) -> None:
         == 1
     )
     assert "request 'nope' not found" in capsys.readouterr().err
+
+
+def test_cli_replay_exits_quietly_on_a_closed_pipe(tmp_path, monkeypatch) -> None:
+    captured: list[dict[str, object]] = []
+    server = _serve(captured)
+    try:
+        path = tmp_path / "store.json"
+        JsonFileStore(path).add(_record())
+        target = f"http://127.0.0.1:{server.server_port}/"
+        monkeypatch.setattr("sys.stdout", _BrokenStdout())
+
+        assert cli_main(["replay", "demo", "latest", "--to", target, "--data-file", str(path)]) == 0
+        assert captured  # the replay itself completed
+    finally:
+        server.shutdown()
+        server.server_close()
 
 
 def test_cli_replay_rejects_bad_targets_and_timeouts(tmp_path, capsys) -> None:

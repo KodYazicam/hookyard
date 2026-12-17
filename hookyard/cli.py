@@ -341,19 +341,29 @@ def _tail_command(argv: list[str]) -> int:
         return 0
     except BrokenPipeError:
         # The reader went away (hookyard tail | head): a normal way to stop a
-        # stream. Point stdout at devnull so the interpreter's final flush
-        # cannot print an "Exception ignored" message as well.
-        try:
-            devnull = os.open(os.devnull, os.O_WRONLY)
-        except OSError:
-            return 0
-        try:
-            os.dup2(devnull, sys.stdout.fileno())
-        except (OSError, ValueError):
-            pass
-        finally:
-            os.close(devnull)
+        # stream.
+        return _quiet_broken_pipe()
+
+
+def _quiet_broken_pipe() -> int:
+    """Exit 0 after a closed reader without a traceback.
+
+    Point stdout at devnull first so the interpreter's final flush cannot
+    print an "Exception ignored" message as well.
+    """
+    try:
+        devnull = os.open(os.devnull, os.O_WRONLY)
+    except OSError:
         return 0
+    try:
+        os.dup2(devnull, sys.stdout.fileno())
+    except (AttributeError, OSError, ValueError):
+        # A replaced or already-closed stdout has no usable descriptor; the
+        # quiet exit is still the right outcome.
+        pass
+    finally:
+        os.close(devnull)
+    return 0
 
 
 def _format_time(created_at: float) -> str:
@@ -771,10 +781,12 @@ def main(argv: list[str] | None = None) -> int:
         return _share_command(raw[1:])
     if raw and raw[0] == "tail":
         return _tail_command(raw[1:])
-    if raw and raw[0] == "list":
-        return _list_command(raw[1:])
-    if raw and raw[0] == "replay":
-        return _replay_command(raw[1:])
+    if raw and raw[0] in {"list", "replay"}:
+        try:
+            return _list_command(raw[1:]) if raw[0] == "list" else _replay_command(raw[1:])
+        except BrokenPipeError:
+            # The reader closed the pipe (hookyard list | head): normal stop.
+            return _quiet_broken_pipe()
     if raw and raw[0] == "prune":
         return _prune_command(raw[1:])
     if raw and raw[0] == "pin":
