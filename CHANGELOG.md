@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A validation error that echoes input JSON cannot render answers `422`
+  instead of `500`: an escaped lone surrogate, a non-finite number
+  (`json.loads` accepts `NaN` and `Infinity`), or a raw body that is not UTF-8
+  bytes no longer crashes the error handler.
+  ([#192](https://github.com/KodYazicam/hookyard/pull/192), closes
+  [#191](https://github.com/KodYazicam/hookyard/issues/191))
+
 - A failed replay always releases its connection: a timeout the platform
   cannot represent is rejected before a socket is created, an error response
   is closed even when its body was not read to the end, and a stalled or reset
