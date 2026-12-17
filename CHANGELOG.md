@@ -17,6 +17,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The OpenAPI document served at `/openapi.json` reports the real package
+  version instead of the `0.1.0` placeholder, and every operation id in it is
+  unique (the wildcard catch routes are no longer expanded into seven
+  identically named operations per path).
+  ([#196](https://github.com/KodYazicam/hookyard/pull/196), closes
+  [#195](https://github.com/KodYazicam/hookyard/issues/195))
+
 - A validation error that echoes input JSON cannot render answers `422`
   instead of `500`: an escaped lone surrogate, a non-finite number
   (`json.loads` accepts `NaN` and `Infinity`), or a raw body that is not UTF-8
