@@ -36,6 +36,11 @@ Listener = Callable[[RequestRecord], None]
 # RFC 9110 method: an HTTP token. Archives are validated against it because
 # their method is later embedded in shell commands and log lines.
 METHOD_TOKEN_RE = re.compile(r"^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$")
+# A record id is one URL path segment in /api/bins/{bin}/{request_id}, so an
+# archive id must be URL-safe. The static routes under that prefix are
+# reserved: otherwise a record could never be fetched by its id.
+REQUEST_ID_RE = re.compile(r"^[A-Za-z0-9._~-]{1,128}$")
+RESERVED_REQUEST_IDS = frozenset({"diff", "export", "pin", "share"})
 
 
 def _validate_max_bins(value: int | None) -> int | None:
@@ -380,6 +385,11 @@ def record_from_dict(bin_id: str, item: Any, *, strict: bool = False) -> Request
     ident = item.get("id")
     if not isinstance(ident, str) or not ident:
         raise ValueError("needs a non-empty 'id'")
+    if strict:
+        if not REQUEST_ID_RE.fullmatch(ident):
+            raise ValueError("'id' must be a URL-safe token ([A-Za-z0-9._~-], at most 128)")
+        if ident in RESERVED_REQUEST_IDS:
+            raise ValueError(f"'id' {ident!r} is reserved by the API")
 
     method = item.get("method", "POST")
     if not isinstance(method, str) or not method.strip():
