@@ -115,6 +115,55 @@ def test_openapi_bad_spec(tmp_path, capsys: pytest.CaptureFixture[str]) -> None:
     assert "cannot read OpenAPI file" in capsys.readouterr().err
 
 
+def test_openapi_human_output_tolerates_unencodable_spec_text(
+    tmp_path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    spec = {
+        "openapi": "3.0.0",
+        "servers": [
+            {
+                "url": "http://127.0.0.1:3000/{prefix}",
+                "variables": {"prefix": {"default": "\ud800"}},
+            }
+        ],
+        "paths": {
+            "/hooks/\ud800": {
+                "post": {
+                    "operationId": "op\ud800",
+                    "summary": "summary\ud800",
+                    "requestBody": {
+                        "content": {"application/json": {"example": {"key": "\ud800"}}}
+                    },
+                }
+            }
+        },
+    }
+    path = tmp_path / "openapi.json"
+    path.write_text(json.dumps(spec), encoding="utf-8")
+
+    assert umbrella.main(["openapi", str(path)]) == 0
+
+    out = capsys.readouterr().out
+    assert "summary:" in out
+    assert "target:" in out
+    assert "\ud800" not in out
+
+
+def test_openapi_error_text_tolerates_unencodable_paths(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def broken(_path: str) -> dict:
+        raise ValueError("cannot read \ud800")
+
+    monkeypatch.setattr(umbrella, "load_spec", broken)
+
+    assert umbrella.main(["openapi", "spec.json"]) == 2
+
+    err = capsys.readouterr().err
+    assert "cannot read" in err
+    assert "\ud800" not in err
+
+
 def test_console_script_entry() -> None:
     root = Path(__file__).resolve().parents[1]
     text = (root / "pyproject.toml").read_text(encoding="utf-8")

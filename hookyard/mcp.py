@@ -706,7 +706,9 @@ def main(argv: list[str] | None = None) -> int:
         _base_url()
         server = build_server()
     except (ValueError, RuntimeError) as error:
-        print(f"hookyard mcp: {error}", file=sys.stderr)
+        from .tail import text_safe
+
+        print(f"hookyard mcp: {text_safe(error)}", file=sys.stderr)
         return 1
     try:
         server.run(transport="stdio")

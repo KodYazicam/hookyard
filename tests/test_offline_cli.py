@@ -401,3 +401,58 @@ def test_cli_replay_rejects_bad_targets_and_timeouts(tmp_path, capsys) -> None:
     for timeout in ("0", "-1", "nan", "inf"):
         assert cli_main(_replay_args(path, "--timeout", timeout)) == 2
         assert "--timeout" in capsys.readouterr().err
+
+
+# --- terminal-safe output --------------------------------------------------
+
+
+def test_cli_prune_prints_unencodable_bin_ids(tmp_path, capsys) -> None:
+    path = tmp_path / "store.json"
+    path.write_text(
+        json.dumps(
+            {
+                "bins": {
+                    "\ud800bad": [
+                        {
+                            "id": "a1",
+                            "method": "POST",
+                            "path": "/",
+                            "headers": {},
+                            "body": "x",
+                            "created_at": 1,
+                            "size": 1,
+                        }
+                    ],
+                    "keep": [],
+                    "\ud800pin": [],
+                },
+                "pinned": ["\ud800pin"],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    # The bin is pruned and the file rewritten before the report is printed:
+    # an unencodable id must not turn that into a traceback.
+    assert cli_main(["prune", "--data-file", str(path), "--max-age-days", "1"]) == 0
+
+    out = capsys.readouterr().out
+    assert "removed 1 bin:" in out
+    assert "pinned (never pruned):" in out
+    assert "\ud800" not in out
+    assert json.loads(path.read_text(encoding="utf-8"))["bins"] == {
+        "keep": [],
+        "\ud800pin": [],
+    }
+
+
+def test_cli_pin_prints_an_unencodable_bin_id(tmp_path, capsys) -> None:
+    path = tmp_path / "store.json"
+    JsonFileStore(path).create_bin("\ud800bin")
+
+    assert cli_main(["pin", "\ud800bin", "--data-file", str(path)]) == 0
+
+    out = capsys.readouterr().out
+    assert "pinned" in out
+    assert "\ud800" not in out
+    assert JsonFileStore(path).is_pinned("\ud800bin")

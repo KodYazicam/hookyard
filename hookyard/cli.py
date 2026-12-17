@@ -131,6 +131,17 @@ def _display_host(host: str) -> str:
     return f"[{host}]" if ":" in host else host
 
 
+def _err(message: object) -> None:
+    """Print an error line that a UTF-8 terminal can always encode.
+
+    Error text may embed a path or bin id that came from the filesystem
+    (decoded with surrogateescape) or a hand-edited data file. Printing such a
+    lone surrogate raises UnicodeEncodeError, which would hide the real error
+    (or crash after the command already wrote its file).
+    """
+    print(f"error: {_one_line(message)}", file=sys.stderr)
+
+
 def _archive_parser(command: str) -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog=f"hookyard {command}",
@@ -184,37 +195,36 @@ def _archive_command(command: str, argv: list[str]) -> int:
         try:
             store = JsonFileStore(args.data_file)
         except (OSError, ValueError) as error:
-            print(f"error: {error}", file=sys.stderr)
+            _err(error)
             return 2
         if args.bin not in store.bins():
-            print(
-                f"error: bin {args.bin!r} not found in {args.data_file}",
-                file=sys.stderr,
-            )
+            _err(f"bin {args.bin!r} not found in {args.data_file}")
             return 1
         records = store.list(args.bin, limit=store.limit)
         try:
             write_archive(args.output, args.bin, records)
         except ArchiveError as error:
-            print(f"error: {error}", file=sys.stderr)
+            _err(error)
             return 2
-        print(f"exported {args.bin} ({len(records)} requests) -> {args.output}")
+        print(
+            f"exported {_one_line(args.bin)} ({len(records)} requests) -> {_one_line(args.output)}"
+        )
         return 0
 
     # Validate the whole archive before opening or creating the data file.
     try:
         loaded = load_archive(args.archive)
     except ArchiveError as error:
-        print(f"error: {error}", file=sys.stderr)
+        _err(error)
         return 2
     try:
         store = JsonFileStore(args.data_file)
         imported = import_archive(store, loaded, rename=args.rename)
     except OSError as error:
-        print(f"error: {error}", file=sys.stderr)
+        _err(error)
         return 2
     except (ArchiveError, ValueError) as error:
-        print(f"error: {error}", file=sys.stderr)
+        _err(error)
         return 1
     print(f"imported {imported} ({len(loaded.records)} requests)")
     return 0
@@ -264,23 +274,20 @@ def _share_command(argv: list[str]) -> int:
     try:
         store = JsonFileStore(args.data_file)
     except (OSError, ValueError) as error:
-        print(f"error: {error}", file=sys.stderr)
+        _err(error)
         return 2
     if args.bin not in store.bins():
-        print(
-            f"error: bin {args.bin!r} not found in {args.data_file}",
-            file=sys.stderr,
-        )
+        _err(f"bin {args.bin!r} not found in {args.data_file}")
         return 1
     limit = store.limit if args.limit is None else min(args.limit, store.limit)
     records = store.list(args.bin, limit=limit)
     try:
         write_share(args.output, args.bin, records, redact=not args.include_sensitive)
     except OSError as error:
-        print(f"error: {error}", file=sys.stderr)
+        _err(error)
         return 2
     count = f"{len(records)} request" if len(records) == 1 else f"{len(records)} requests"
-    print(f"shared {args.bin} ({count}) -> {args.output}")
+    print(f"shared {_one_line(args.bin)} ({count}) -> {_one_line(args.output)}")
     return 0
 
 
@@ -335,7 +342,7 @@ def _tail_command(argv: list[str]) -> int:
             as_json=args.json,
         )
     except TailError as error:
-        print(f"error: {error}", file=sys.stderr)
+        _err(error)
         return 1
     except KeyboardInterrupt:
         return 0
@@ -421,7 +428,7 @@ def _list_command(argv: list[str]) -> int:
     try:
         store = JsonFileStore(args.data_file)
     except (OSError, ValueError) as error:
-        print(f"error: {error}", file=sys.stderr)
+        _err(error)
         return 2
 
     if args.bin is None:
@@ -452,7 +459,7 @@ def _list_command(argv: list[str]) -> int:
         return 0
 
     if args.bin not in store.bins():
-        print(f"error: bin {args.bin!r} not found in {args.data_file}", file=sys.stderr)
+        _err(f"bin {args.bin!r} not found in {args.data_file}")
         return 1
     records = store.list(args.bin, limit=min(args.limit, store.limit))
     if args.json:
@@ -542,10 +549,10 @@ def _replay_command(argv: list[str]) -> int:
     try:
         store = JsonFileStore(args.data_file)
     except (OSError, ValueError) as error:
-        print(f"error: {error}", file=sys.stderr)
+        _err(error)
         return 2
     if args.bin not in store.bins():
-        print(f"error: bin {args.bin!r} not found in {args.data_file}", file=sys.stderr)
+        _err(f"bin {args.bin!r} not found in {args.data_file}")
         return 1
     record = store.get(args.bin, args.request)
     if record is None and args.request in {"latest", "oldest"}:
@@ -573,7 +580,7 @@ def _replay_command(argv: list[str]) -> int:
     if args.json:
         print(json.dumps(result, indent=2))
     else:
-        print(f"{result.get('status') or 0}  {args.to}")
+        print(f"{result.get('status') or 0}  {_one_line(args.to)}")
         body = result.get("body")
         if body:
             print()
@@ -628,7 +635,7 @@ def _prune_command(argv: list[str]) -> int:
             dry_run=args.dry_run,
         )
     except (OSError, ValueError) as error:
-        print(f"error: {error}", file=sys.stderr)
+        _err(error)
         return 2
 
     if not result["configured"]:
@@ -638,11 +645,16 @@ def _prune_command(argv: list[str]) -> int:
     action = "would remove" if args.dry_run else "removed"
     removed = result["bins"]
     if removed:
-        print(f"{action} {_bin_count(len(removed))}: {', '.join(removed)}")
+        print(
+            f"{action} {_bin_count(len(removed))}: "
+            f"{', '.join(_one_line(bin_id) for bin_id in removed)}"
+        )
     else:
         print(f"{action} 0 bins")
     if result["pinned"]:
-        print(f"pinned (never pruned): {', '.join(result['pinned'])}")
+        print(
+            f"pinned (never pruned): {', '.join(_one_line(bin_id) for bin_id in result['pinned'])}"
+        )
     return 0
 
 
@@ -679,23 +691,21 @@ def _pin_command(argv: list[str]) -> int:
     try:
         store = JsonFileStore(args.data_file)
     except (OSError, ValueError) as error:
-        print(f"error: {error}", file=sys.stderr)
+        _err(error)
         return 2
     if args.bin not in store.bins():
-        print(
-            f"error: bin {args.bin!r} not found in {args.data_file}",
-            file=sys.stderr,
-        )
+        _err(f"bin {args.bin!r} not found in {args.data_file}")
         return 1
     try:
+        name = _one_line(args.bin)
         if args.unpin:
             changed = store.unpin(args.bin)
-            print(f"unpinned {args.bin}" if changed else f"{args.bin} was not pinned")
+            print(f"unpinned {name}" if changed else f"{name} was not pinned")
         else:
             changed = store.pin(args.bin)
-            print(f"pinned {args.bin}" if changed else f"{args.bin} was already pinned")
+            print(f"pinned {name}" if changed else f"{name} was already pinned")
     except OSError as error:
-        print(f"error: {error}", file=sys.stderr)
+        _err(error)
         return 2
     return 0
 
@@ -728,20 +738,17 @@ def _purge_command(argv: list[str]) -> int:
     try:
         store = JsonFileStore(args.data_file)
     except (OSError, ValueError) as error:
-        print(f"error: {error}", file=sys.stderr)
+        _err(error)
         return 2
     try:
         removed = store.remove_bin(args.bin)
     except OSError as error:
-        print(f"error: {error}", file=sys.stderr)
+        _err(error)
         return 2
     if not removed:
-        print(
-            f"error: bin {args.bin!r} not found in {args.data_file}",
-            file=sys.stderr,
-        )
+        _err(f"bin {args.bin!r} not found in {args.data_file}")
         return 1
-    print(f"purged {args.bin}")
+    print(f"purged {_one_line(args.bin)}")
     return 0
 
 
@@ -823,7 +830,7 @@ def main(argv: list[str] | None = None) -> int:
         max_bins, max_age_days = _retention_settings(args)
         replay_rate_limit = resolve_replay_rate_limit(args.replay_rate_limit)
     except ValueError as error:
-        print(f"error: {error}", file=sys.stderr)
+        _err(error)
         return 2
 
     secrets = {
@@ -867,7 +874,7 @@ def main(argv: list[str] | None = None) -> int:
         try:
             openapi_spec = load_spec(args.openapi)
         except ValueError as error:
-            print(f"error: {error}", file=sys.stderr)
+            _err(error)
             return 2
 
     replay_presets = []
@@ -875,7 +882,7 @@ def main(argv: list[str] | None = None) -> int:
         try:
             replay_presets = load_presets(args.replay_presets)
         except ValueError as error:
-            print(f"error: {error}", file=sys.stderr)
+            _err(error)
             return 2
 
     try:
@@ -889,7 +896,7 @@ def main(argv: list[str] | None = None) -> int:
             else MemoryStore(max_bins=max_bins, max_age_days=max_age_days)
         )
     except (OSError, ValueError) as error:
-        print(f"error: {error}", file=sys.stderr)
+        _err(error)
         return 2
     token = args.token or None
     app = create_app(
@@ -912,17 +919,19 @@ def main(argv: list[str] | None = None) -> int:
         )
         return 1
 
-    address = f"{_display_host(args.host)}:{args.port}"
+    address = _one_line(f"{_display_host(args.host)}:{args.port}")
     print(f"hookyard  http://{address}")
     print(f"catch at  http://{address}/b/demo")
     if args.data_file:
-        print(f"persist   {args.data_file}")
+        print(f"persist   {_one_line(args.data_file)}")
     if max_bins is not None or max_age_days is not None:
         print(f"retention {describe_retention(max_bins, max_age_days)}")
     if openapi_spec is not None:
-        print(f"openapi   {args.openapi} ({len(app.state.openapi_operations)} operations)")
+        print(
+            f"openapi   {_one_line(args.openapi)} ({len(app.state.openapi_operations)} operations)"
+        )
     if replay_presets:
-        print(f"presets   {args.replay_presets} ({len(replay_presets)} presets)")
+        print(f"presets   {_one_line(args.replay_presets)} ({len(replay_presets)} presets)")
     if token:
         print("ui auth   token required (Authorization: Bearer … or ?token=)")
     if args.host not in {"127.0.0.1", "localhost", "::1"}:
