@@ -216,7 +216,7 @@ def list_requests(
 ) -> dict[str, Any]:
     """List recent captured requests in a bin without payload bodies.
 
-    Optional `q` matches path/body/headers and `method` filters the HTTP
+    Optional `q` matches path/query/body/headers and `method` filters the HTTP
     method, both case-insensitively. Use get_request with a request id for
     headers and body. The result is newest-first and capped at 500 records.
     """
@@ -559,7 +559,7 @@ def build_server():  # type: ignore[no-untyped-def]
     ) -> dict[str, Any]:
         """List recent captured requests in a bin without payload bodies.
 
-        Optional q matches path/body/headers; method filters the HTTP method.
+        Optional q matches path/query/body/headers; method filters the HTTP method.
         Use get_request for headers and body. Results are newest-first.
         """
         return list_requests(bin_id, limit, q, method)

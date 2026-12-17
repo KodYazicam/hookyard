@@ -801,6 +801,8 @@ def test_store_filters_before_limit() -> None:
     assert rows[0].path == "/special"
     assert store.list(bin_id, limit=1, method="post")[0].path == "/hook/4"
     assert store.list(bin_id, q="NEEDLE")[0].path == "/special"
+    store.add(new_record(bin_id, "GET", "/query", "order=42xyz", {}, "", "127.0.0.1"))
+    assert store.list(bin_id, q="42XYZ")[0].path == "/query"
 
 
 def test_store_list_returns_nothing_for_non_positive_limits() -> None:
@@ -815,7 +817,7 @@ def test_store_list_returns_nothing_for_non_positive_limits() -> None:
 def test_api_search_and_method_filters() -> None:
     client = TestClient(create_app())
     client.post(
-        "/b/filters/hooks/stripe",
+        "/b/filters/hooks/stripe?event_id=evt-42",
         content=b'{"event":"payment.succeeded"}',
         headers={"content-type": "application/json", "x-provider": "stripe"},
     )
@@ -835,6 +837,9 @@ def test_api_search_and_method_filters() -> None:
     rows = client.get("/api/bins/filters", params={"q": "refund"}).json()["requests"]
     assert len(rows) == 1
     assert "refund" in rows[0]["body"]
+
+    rows = client.get("/api/bins/filters", params={"q": "EVT-42"}).json()["requests"]
+    assert [r["path"] for r in rows] == ["/hooks/stripe"]
 
     rows = client.get("/api/bins/filters", params={"q": "x-provider: shopify"}).json()["requests"]
     assert len(rows) == 1
