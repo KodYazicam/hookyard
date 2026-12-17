@@ -252,7 +252,9 @@ def _fill_path(path: str, values: dict[str, Any]) -> str:
         name = match.group(1)
         if name not in values:
             return match.group(0)
-        return quote(str(values[name]), safe="")
+        # A spec may carry a lone surrogate in an example; replace it instead
+        # of letting an unencodable value kill startup.
+        return quote(str(values[name]), safe="", errors="replace")
 
     return _PATH_PARAM_RE.sub(replace, path)
 
@@ -343,6 +345,13 @@ def _example_from_schema(
         return _example_from_schema(one_of[0], doc, depth + 1, set(seen))
 
     kind = schema.get("type")
+    if isinstance(kind, list):
+        # JSON Schema 2020-12 (OpenAPI 3.1) allows a union such as
+        # ["string", "null"]; use the first member that is not "null".
+        kind = next((entry for entry in kind if entry != "null"), None)
+    if kind is not None and not isinstance(kind, str):
+        # A malformed type cannot be looked up as a hashable name.
+        return None
     if kind == "object" or "properties" in schema:
         properties = schema.get("properties")
         if not isinstance(properties, dict):

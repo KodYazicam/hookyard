@@ -261,6 +261,30 @@ def test_schema_examples_handle_all_of_one_of_and_cycles() -> None:
     assert _example_from_schema({"$ref": "#/components/schemas/Cycle"}, doc) is None
 
 
+def test_schema_examples_accept_a_31_type_union() -> None:
+    doc = spec()
+    assert _example_from_schema({"type": ["string", "null"]}, doc) == "string"
+    assert _example_from_schema({"type": ["null", "integer"]}, doc) == 0
+    assert _example_from_schema({"type": {"not": "a string"}}, doc) is None
+
+
+def test_path_parameter_example_with_a_surrogate_still_builds_a_target() -> None:
+    doc = {
+        "openapi": "3.0.0",
+        "paths": {
+            "/x/{id}": {
+                "get": {
+                    "parameters": [{"in": "path", "name": "id", "schema": {"example": "\ud800"}}],
+                    "servers": [{"url": "http://127.0.0.1:9"}],
+                }
+            }
+        },
+    }
+    found = operations(doc)
+    assert len(found) == 1
+    assert found[0].target == "http://127.0.0.1:9/x/%3F"
+
+
 def test_schema_examples_reuse_a_ref_for_sibling_properties() -> None:
     doc = spec()
     doc["components"]["schemas"]["Address"] = {
