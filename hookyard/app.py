@@ -62,10 +62,14 @@ class Hub:
         clients = list(self.clients)
         if not clients:
             return
+        # Serialize once for every client: send_json() would re-encode the
+        # whole captured body per connected UI, and its ensure_ascii=False
+        # output cannot encode a lone surrogate from an imported record.
+        message = json.dumps(payload)
         # Sends run together and each one is bounded: one stalled client can
         # neither block the others nor hold up the capture that is broadcasting.
         results = await asyncio.gather(
-            *(asyncio.wait_for(ws.send_json(payload), timeout=WS_SEND_TIMEOUT) for ws in clients),
+            *(asyncio.wait_for(ws.send_text(message), timeout=WS_SEND_TIMEOUT) for ws in clients),
             return_exceptions=True,
         )
         for ws, result in zip(clients, results, strict=True):

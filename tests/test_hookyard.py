@@ -1694,7 +1694,7 @@ def test_hub_broadcast_survives_a_client_disconnecting_mid_send() -> None:
             def __init__(self, name: str) -> None:
                 self.name = name
 
-            async def send_json(self, payload: dict) -> None:
+            async def send_text(self, message: str) -> None:
                 received.append(self.name)
                 if self.name == "first":
                     hub.clients.remove(first)  # type: ignore[arg-type]
