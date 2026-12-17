@@ -126,6 +126,11 @@ def _bin_count(count: int) -> str:
     return f"{count} bin" if count == 1 else f"{count} bins"
 
 
+def _display_host(host: str) -> str:
+    """Bracket an IPv6 literal so the printed URL can be pasted into a client."""
+    return f"[{host}]" if ":" in host else host
+
+
 def _archive_parser(command: str) -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog=f"hookyard {command}",
@@ -895,8 +900,9 @@ def main(argv: list[str] | None = None) -> int:
         )
         return 1
 
-    print(f"hookyard  http://{args.host}:{args.port}")
-    print(f"catch at  http://{args.host}:{args.port}/b/demo")
+    address = f"{_display_host(args.host)}:{args.port}"
+    print(f"hookyard  http://{address}")
+    print(f"catch at  http://{address}/b/demo")
     if args.data_file:
         print(f"persist   {args.data_file}")
     if max_bins is not None or max_age_days is not None:

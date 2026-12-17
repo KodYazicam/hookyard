@@ -215,6 +215,48 @@ def test_operations_extract_targets_and_example_bodies() -> None:
     assert by_id["health"].target == "https://api.example.com/v1/health"
 
 
+def test_operations_resolve_a_path_item_reference() -> None:
+    doc = {
+        "openapi": "3.1.0",
+        "servers": [{"url": "http://127.0.0.1:3000"}],
+        "paths": {
+            "/hooks/x": {"$ref": "#/components/pathItems/x"},
+            # Siblings next to $ref are kept; local fields win over the target.
+            "/hooks/y": {"$ref": "#/components/pathItems/x", "get": {"operationId": "localGet"}},
+            # An external reference is not resolved, but never crashes.
+            "/hooks/z": {"$ref": "https://example.com/path-item.json"},
+            # A broken local reference keeps only the inline siblings.
+            "/hooks/broken": {"$ref": "#/components/pathItems/missing", "put": {}},
+        },
+        "components": {
+            "pathItems": {
+                "x": {
+                    "post": {
+                        "operationId": "xPost",
+                        "requestBody": {
+                            "content": {"application/json": {"example": {"from": "ref"}}}
+                        },
+                    }
+                }
+            }
+        },
+    }
+
+    found = operations(doc)
+
+    by_route = {(operation.method, operation.path): operation for operation in found}
+    assert set(by_route) == {
+        ("POST", "/hooks/x"),
+        ("POST", "/hooks/y"),
+        ("GET", "/hooks/y"),
+        ("PUT", "/hooks/broken"),
+    }
+    assert by_route[("POST", "/hooks/x")].target == "http://127.0.0.1:3000/hooks/x"
+    assert json.loads(by_route[("POST", "/hooks/x")].body or "{}") == {"from": "ref"}
+    assert by_route[("GET", "/hooks/y")].operation_id == "localGet"
+    assert match_operation(found, "post", "/hooks/x") is not None
+
+
 def test_operations_respect_server_precedence_and_base_url() -> None:
     doc = spec()
     doc["paths"]["/health"]["get"]["servers"] = [{"url": "http://127.0.0.1:9000"}]
