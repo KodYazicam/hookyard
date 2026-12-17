@@ -596,7 +596,7 @@ kodyaz openapi ./openapi.json --json > operations.json
 
 `GET /api/bins/{id}` filters are applied newest-first before the limit:
 
-- `q` — case-insensitive substring match on path, body, or headers.
+- `q` — case-insensitive substring match on path, query string, body, or headers.
 - `method` — case-insensitive HTTP method; invalid method tokens return `400`.
 - `limit` — `1`–`500`, default `100`.
 - `include_body` — `false` omits the `body` field from every record (ids,

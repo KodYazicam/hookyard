@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- The `q` search filter also matches the request query string, so a value
+  that only appears in `?order_id=123` can be found from the UI, the HTTP API,
+  and MCP `list_requests`.
+  ([#147](https://github.com/KodYazicam/hookyard/issues/147))
+
 ### Fixed
 
 - The UI stops reconnecting to a rejected live feed. A handshake rejected for

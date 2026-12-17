@@ -314,7 +314,11 @@ class MemoryStore:
 
 
 def _matches(record: RequestRecord, needle: str) -> bool:
-    if needle in record.path.casefold() or needle in record.body.casefold():
+    if (
+        needle in record.path.casefold()
+        or needle in record.query.casefold()
+        or needle in record.body.casefold()
+    ):
         return True
     return any(needle in f"{key}: {value}".casefold() for key, value in record.headers.items())
 
