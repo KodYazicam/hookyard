@@ -542,6 +542,8 @@ list [bin]               show the bins in a data file, or one bin's newest
                          requests (needs --data-file; --limit N, --body, --json)
 replay <bin> <request>    re-send one stored request to --to URL (needs
                          --data-file; --allow-remote, --timeout S, --json)
+diff <bin> <left> <right> compare two stored requests (needs --data-file;
+                         ids or latest/oldest; --json)
 import PATH [--rename]   import an archive (needs --data-file)
 prune [--dry-run]        apply retention to a data file (needs --data-file)
 pin <bin> [--unpin]      protect a bin from retention (needs --data-file)
@@ -564,14 +566,16 @@ Control characters in captured values are shown escaped (`\x1b`, `\r`) so a
 payload cannot recolor or overwrite your terminal; newline and tab stay
 readable, and `--json` output is unchanged.
 
-`hookyard list` and `hookyard replay` work offline against a data file:
-`list` prints every bin (request count, pin state, newest capture) or one bin's
-newest requests (`--limit`, `--body`, `--json`), and `replay` re-sends one
-stored request (by id, or `latest`/`oldest`; an exact id wins over the keyword)
-to `--to URL`. Replay keeps the inspector's SSRF checks: metadata addresses stay
-blocked, public targets need `--allow-remote`, redirects drop credentials across
-origins, and the response body is capped at 64 KB. Neither command writes the
-data file.
+`hookyard list`, `hookyard replay`, and `hookyard diff` work offline against
+a data file: `list` prints every bin (request count, pin state, newest capture)
+or one bin's newest requests (`--limit`, `--body`, `--json`), `replay` re-sends
+one stored request (by id, or `latest`/`oldest`; an exact id wins over the
+keyword) to `--to URL`, and `diff <bin> <left> <right>` compares two stored
+requests (changed scalars, header additions/removals/changes, and a unified
+body diff; `--json` prints the same document as the API). Replay keeps the
+inspector's SSRF checks: metadata addresses stay blocked, public targets need
+`--allow-remote`, redirects drop credentials across origins, and the response
+body is capped at 64 KB. None of the three commands writes the data file.
 
 ## kodyaz umbrella CLI
 
