@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import math
+import re
 import secrets
 import threading
 import time
@@ -31,6 +32,10 @@ class RequestRecord:
 
 
 Listener = Callable[[RequestRecord], None]
+
+# RFC 9110 method: an HTTP token. Archives are validated against it because
+# their method is later embedded in shell commands and log lines.
+METHOD_TOKEN_RE = re.compile(r"^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$")
 
 
 def _validate_max_bins(value: int | None) -> int | None:
@@ -375,6 +380,8 @@ def record_from_dict(bin_id: str, item: Any, *, strict: bool = False) -> Request
     method = item.get("method", "POST")
     if not isinstance(method, str) or not method.strip():
         raise ValueError("needs a non-empty 'method'")
+    if strict and not METHOD_TOKEN_RE.fullmatch(method):
+        raise ValueError("'method' must be an HTTP method token")
 
     path = item.get("path", "/")
     if not isinstance(path, str) or not path:

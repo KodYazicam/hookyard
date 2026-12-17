@@ -40,6 +40,17 @@ def test_curl_command_quotes_every_argument() -> None:
     assert parts[parts.index("--data-raw") + 1] == body
 
 
+def test_curl_command_quotes_a_hostile_method() -> None:
+    # A record from an archive or a hand-edited data file can carry anything.
+    record = _record()
+    record.method = "POST; touch /tmp/pwned"
+    parts = shlex.split(curl_command(record))
+    assert parts[parts.index("--request") + 1] == "POST; touch /tmp/pwned"
+    # The injected words stay inside that one argument instead of becoming
+    # a command of their own.
+    assert [part for part in parts if "touch" in part] == ["POST; touch /tmp/pwned"]
+
+
 def test_curl_command_skips_hop_by_hop_headers() -> None:
     headers = {
         "Host": "example.test",

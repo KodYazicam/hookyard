@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The generated cURL command quotes the captured HTTP method. A record with a
+  crafted method (from an imported archive, a hand-edited data file, or the
+  library API) is no longer turned into shell syntax when the command is
+  pasted. Archives also reject a method that is not an HTTP token.
+  ([#141](https://github.com/KodYazicam/hookyard/issues/141))
+
 - The uvicorn access log redacts `?token=` values (`token=[redacted]`), so the
   `--token` secret no longer appears in the terminal, a log file, or container
   logs when the UI or API is opened with a token query string.
