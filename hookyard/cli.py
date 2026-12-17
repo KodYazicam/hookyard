@@ -7,11 +7,13 @@ import os
 import re
 import sys
 import time
+from typing import Any
 from urllib.parse import urlsplit
 
 from .audit import resolve_replay_rate_limit
 from .logs import install_access_log_redaction
 from .retention import describe_retention, prune_data_file, resolve_retention
+from .store import MemoryStore, RequestRecord
 
 # RFC 9110 field-name: an HTTP token.
 HEADER_NAME_RE = re.compile(r"^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$")
@@ -22,7 +24,7 @@ def build_parser() -> argparse.ArgumentParser:
         prog="hookyard",
         description="Local webhook inspector. Catch, inspect, verify, replay.",
         epilog=(
-            "Commands: hookyard mcp, export, import, share, tail, list, replay, "
+            "Commands: hookyard mcp, export, import, share, tail, list, replay, diff, "
             "prune, pin, purge. "
             'MCP server: hookyard mcp (install with: pip install "hookyard[mcp]")'
         ),
@@ -388,6 +390,24 @@ def _one_line(value: object) -> str:
     return text_safe(value).replace("\n", "\\n").replace("\t", "\\t")
 
 
+def _resolve_request(store: MemoryStore, bin_id: str, spec: str) -> RequestRecord | None:
+    """Resolve a request id, falling back to the latest/oldest keyword.
+
+    An exact id always wins, so a request literally named ``latest`` stays
+    addressable.
+    """
+    record = store.get(bin_id, spec)
+    if record is not None or spec not in {"latest", "oldest"}:
+        return record
+    rows = store.list(bin_id, limit=store.limit)
+    if not rows:
+        return None
+    # Do not assume file order: pick by capture time.
+    if spec == "latest":
+        return max(rows, key=lambda row: row.created_at)
+    return min(rows, key=lambda row: row.created_at)
+
+
 def _list_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="hookyard list",
@@ -554,16 +574,7 @@ def _replay_command(argv: list[str]) -> int:
     if args.bin not in store.bins():
         _err(f"bin {args.bin!r} not found in {args.data_file}")
         return 1
-    record = store.get(args.bin, args.request)
-    if record is None and args.request in {"latest", "oldest"}:
-        rows = store.list(args.bin, limit=store.limit)
-        if rows:
-            # Do not assume file order: pick by capture time.
-            record = (
-                max(rows, key=lambda row: row.created_at)
-                if args.request == "latest"
-                else min(rows, key=lambda row: row.created_at)
-            )
+    record = _resolve_request(store, args.bin, args.request)
     if record is None:
         print(
             f"error: request {args.request!r} not found in bin {args.bin!r}",
@@ -586,6 +597,99 @@ def _replay_command(argv: list[str]) -> int:
             print()
             print(text_safe(body))
     return 0 if result.get("ok") else 1
+
+
+def _diff_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="hookyard diff",
+        description="Compare two stored requests in one bin.",
+    )
+    parser.add_argument(
+        "--data-file",
+        default=os.environ.get("HOOKYARD_DATA_FILE", ""),
+        help="data file holding the bin (or HOOKYARD_DATA_FILE)",
+    )
+    parser.add_argument("bin", help="bin id")
+    parser.add_argument("left", help="request id, or 'latest' / 'oldest'")
+    parser.add_argument("right", help="request id, or 'latest' / 'oldest'")
+    parser.add_argument("--json", action="store_true", help="machine-readable output")
+    return parser
+
+
+def _print_diff(result: dict[str, Any]) -> None:
+    """Print a diff document as a short, terminal-safe report."""
+    left = result["left"]
+    right = result["right"]
+    for side, summary in (("left ", left), ("right", right)):
+        print(
+            f"{side} {_one_line(summary['method'])} {_one_line(summary['path'])}  "
+            f"[{_one_line(summary['id'])}]  {summary['size']} B"
+        )
+    changes = result.get("changes") or {}
+    if not changes:
+        print("no differences")
+        return
+    for name in ("method", "path", "query", "content_type", "remote"):
+        change = changes.get(name)
+        if isinstance(change, dict):
+            print(f"{name}: {_one_line(change['left'])!r} -> {_one_line(change['right'])!r}")
+    headers = changes.get("headers")
+    if isinstance(headers, dict):
+        for key, value in (headers.get("added") or {}).items():
+            print(f"header added: {_one_line(key)}: {_one_line(value)}")
+        for key, value in (headers.get("removed") or {}).items():
+            print(f"header removed: {_one_line(key)}: {_one_line(value)}")
+        for key, change in (headers.get("changed") or {}).items():
+            print(
+                f"header changed: {_one_line(key)}: {_one_line(change['left'])} -> "
+                f"{_one_line(change['right'])}"
+            )
+    body = changes.get("body")
+    if isinstance(body, dict):
+        print(f"body ({_one_line(body['left_format'])} -> {_one_line(body['right_format'])})")
+        unified = body.get("unified") or ""
+        if unified:
+            from .tail import text_safe
+
+            # Keep the diff readable: newlines stay, unencodable text does not.
+            print(text_safe(unified))
+
+
+def _diff_command(argv: list[str]) -> int:
+    args = _diff_parser().parse_args(argv)
+    if not args.data_file:
+        print(
+            "error: a data file is required; pass --data-file or HOOKYARD_DATA_FILE",
+            file=sys.stderr,
+        )
+        return 2
+
+    from .diff import diff_requests
+    from .persist import JsonFileStore
+
+    try:
+        store = JsonFileStore(args.data_file)
+    except (OSError, ValueError) as error:
+        _err(error)
+        return 2
+    if args.bin not in store.bins():
+        _err(f"bin {args.bin!r} not found in {args.data_file}")
+        return 1
+    left = _resolve_request(store, args.bin, args.left)
+    if left is None:
+        _err(f"request {args.left!r} not found in bin {args.bin!r}")
+        return 1
+    right = _resolve_request(store, args.bin, args.right)
+    if right is None:
+        _err(f"request {args.right!r} not found in bin {args.bin!r}")
+        return 1
+
+    result = diff_requests(left, right)
+    if args.json:
+        print(json.dumps(result, indent=2))
+        return 0
+    _print_diff(result)
+    return 0
 
 
 def _prune_parser() -> argparse.ArgumentParser:
@@ -788,9 +892,13 @@ def main(argv: list[str] | None = None) -> int:
         return _share_command(raw[1:])
     if raw and raw[0] == "tail":
         return _tail_command(raw[1:])
-    if raw and raw[0] in {"list", "replay"}:
+    if raw and raw[0] in {"list", "replay", "diff"}:
         try:
-            return _list_command(raw[1:]) if raw[0] == "list" else _replay_command(raw[1:])
+            if raw[0] == "list":
+                return _list_command(raw[1:])
+            if raw[0] == "replay":
+                return _replay_command(raw[1:])
+            return _diff_command(raw[1:])
         except BrokenPipeError:
             # The reader closed the pipe (hookyard list | head): normal stop.
             return _quiet_broken_pipe()

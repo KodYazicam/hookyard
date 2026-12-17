@@ -461,3 +461,103 @@ def test_cli_pin_prints_an_unencodable_bin_id(tmp_path, capsys) -> None:
     assert "pinned" in out
     assert "\ud800" not in out
     assert JsonFileStore(path).is_pinned("\ud800bin")
+
+
+# --- hookyard diff ---------------------------------------------------------
+
+
+def _diff_file(tmp_path):
+    path = tmp_path / "store.json"
+    store = JsonFileStore(path)
+    left = replace(
+        _record(
+            path="/old",
+            body='{"a": 1}',
+            headers={"content-type": "application/json", "x-old": "1"},
+        ),
+        created_at=10.0,
+    )
+    right = replace(
+        _record(
+            path="/new",
+            body='{"a": 2}',
+            headers={"content-type": "application/json", "x-new": "2"},
+        ),
+        created_at=20.0,
+    )
+    store.add(left)
+    store.add(right)
+    return path, left, right
+
+
+def test_cli_diff_prints_a_readable_report(tmp_path, capsys) -> None:
+    path, left, right = _diff_file(tmp_path)
+
+    assert cli_main(["diff", "demo", left.id, right.id, "--data-file", str(path)]) == 0
+
+    out = capsys.readouterr().out
+    assert f"left  POST /old  [{left.id}]" in out
+    assert f"right POST /new  [{right.id}]" in out
+    assert "path: '/old' -> '/new'" in out
+    assert "header added: x-new: 2" in out
+    assert "header removed: x-old: 1" in out
+    assert "body (json -> json)" in out
+    assert "--- left (json)" in out
+    assert "+++ right (json)" in out
+
+
+def test_cli_diff_json_matches_the_api_document(tmp_path, capsys) -> None:
+    path, left, right = _diff_file(tmp_path)
+
+    assert cli_main(["diff", "demo", left.id, right.id, "--data-file", str(path), "--json"]) == 0
+
+    data = json.loads(capsys.readouterr().out)
+    assert data["same"] is False
+    assert data["changes"]["path"] == {"left": "/old", "right": "/new"}
+    assert data["changes"]["headers"]["added"] == {"x-new": "2"}
+    assert data["changes"]["headers"]["removed"] == {"x-old": "1"}
+
+
+def test_cli_diff_resolves_latest_and_oldest_by_time(tmp_path, capsys) -> None:
+    path, left, right = _diff_file(tmp_path)
+
+    assert cli_main(["diff", "demo", "oldest", "latest", "--data-file", str(path), "--json"]) == 0
+
+    data = json.loads(capsys.readouterr().out)
+    assert data["left"]["id"] == left.id
+    assert data["right"]["id"] == right.id
+
+
+def test_cli_diff_errors(tmp_path, monkeypatch, capsys) -> None:
+    path, left, _right = _diff_file(tmp_path)
+
+    assert cli_main(["diff", "demo", "nope", "latest", "--data-file", str(path)]) == 1
+    assert "request 'nope' not found" in capsys.readouterr().err
+
+    assert cli_main(["diff", "other", "latest", "latest", "--data-file", str(path)]) == 1
+    assert "bin 'other' not found" in capsys.readouterr().err
+
+    monkeypatch.delenv("HOOKYARD_DATA_FILE", raising=False)
+    assert cli_main(["diff", "demo", left.id, left.id]) == 2
+    assert "data file is required" in capsys.readouterr().err
+
+
+def test_cli_diff_output_tolerates_surrogates(tmp_path, capsys) -> None:
+    path = tmp_path / "store.json"
+    store = JsonFileStore(path)
+    left = replace(
+        _record(path="/a", headers={"content-type": "text/plain", "x-bad": "v\ud800"}),
+        created_at=10.0,
+    )
+    right = replace(
+        _record(path="/b\ud800", body="bad\ud800", headers={"content-type": "text/plain"}),
+        created_at=20.0,
+    )
+    store.add(left)
+    store.add(right)
+
+    assert cli_main(["diff", "demo", left.id, right.id, "--data-file", str(path)]) == 0
+
+    out = capsys.readouterr().out
+    assert "header removed: x-bad" in out
+    assert "\ud800" not in out
