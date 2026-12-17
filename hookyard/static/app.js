@@ -614,11 +614,23 @@ function connectFeed() {
     }
     if (msg.type === "request" && msg.record && msg.record.bin_id === binId()) loadBin();
   };
-  ws.onclose = (event) => {
+  ws.onclose = async (event) => {
     if (event.code === 1008) {
       // Policy rejection: a missing or wrong token cannot fix itself.
       setFeed("down", "feed rejected (check token)");
       return;
+    }
+    // A rejected handshake (bad token or origin) is an HTTP 403, which the
+    // browser reports as an abnormal 1006 close. Probe the API once to tell a
+    // rejected credential from a transient outage instead of retrying forever.
+    try {
+      const res = await fetch("/api/bins", { headers: authHeaders() });
+      if (res.status === 401) {
+        setFeed("down", "feed rejected (check token)");
+        return;
+      }
+    } catch {
+      // The inspector is unreachable: fall through and keep reconnecting.
     }
     setFeed("down", "reconnecting…");
     reconnectTimer = setTimeout(connectFeed, reconnectDelay);
