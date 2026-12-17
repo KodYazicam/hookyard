@@ -537,9 +537,11 @@ hookyard --host 127.0.0.1 --port 4242 \
 export <bin> -o PATH     write a portable archive of one bin (needs --data-file)
 share <bin> -o PATH      write a static HTML snapshot (needs --data-file;
                          --include-sensitive keeps credential headers, --limit N)
-tail [bin]               follow a running inspector (no data file needed)
+tail [bin]               follow a running inspector (no data file needed;
+                         --q TEXT, --method M, --body, --json, --once)
 list [bin]               show the bins in a data file, or one bin's newest
-                         requests (needs --data-file; --limit N, --body, --json)
+                         requests (needs --data-file; --limit N, --body, --json,
+                         --q TEXT, --method M)
 replay <bin> <request>    re-send one stored request to --to URL (needs
                          --data-file; --allow-remote, --timeout S, --json)
 diff <bin> <left> <right> compare two stored requests (needs --data-file;
@@ -555,12 +557,16 @@ same token-protected API (the base install needs no WebSocket client):
 
 ```bash
 hookyard tail demo --url http://127.0.0.1:4242 --token "$HOOKYARD_TOKEN"
+hookyard tail demo --method POST --q stripe   # only matching new requests
 hookyard tail demo --once --json --body > events.jsonl
 ```
 
 It prints only requests that arrive after it starts, oldest first. `--interval`
 sets the poll interval (minimum 0.1 s), `--once` prints one poll and exits,
 `--body` includes payloads, and `--json` prints one JSON object per line.
+`--q TEXT` and `--method METHOD` narrow the feed with the same match as the UI
+search: text is matched case-insensitively against path, query string, body,
+and headers, and the method filter is case-insensitive.
 `--url` and `--token` also read `HOOKYARD_URL` and `HOOKYARD_TOKEN`.
 Control characters in captured values are shown escaped (`\x1b`, `\r`) so a
 payload cannot recolor or overwrite your terminal; newline and tab stay
@@ -568,7 +574,8 @@ readable, and `--json` output is unchanged.
 
 `hookyard list`, `hookyard replay`, and `hookyard diff` work offline against
 a data file: `list` prints every bin (request count, pin state, newest capture)
-or one bin's newest requests (`--limit`, `--body`, `--json`), `replay` re-sends
+or one bin's newest requests (`--limit`, `--body`, `--json`, and the same
+`--q`/`--method` filters as `tail`), `replay` re-sends
 one stored request (by id, or `latest`/`oldest`; an exact id wins over the
 keyword) to `--to URL`, and `diff <bin> <left> <right>` compares two stored
 requests (changed scalars, header additions/removals/changes, and a unified

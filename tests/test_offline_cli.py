@@ -130,6 +130,33 @@ def test_cli_list_shows_the_newest_requests_of_one_bin(tmp_path, capsys) -> None
     assert "newer body" not in out
 
 
+def test_cli_list_filters_by_text_and_method(tmp_path, capsys) -> None:
+    path = tmp_path / "store.json"
+    store = JsonFileStore(path)
+    stripe = _record(path="/stripe", body='{"event":"charge"}')
+    github = _record(path="/github", body='{"action":"opened"}')
+    health = new_record("demo", "GET", "/stripe/health", "", {}, "", "127.0.0.1")
+    for record in (stripe, github, health):
+        store.add(record)
+
+    assert cli_main(["list", "demo", "--data-file", str(path), "--q", "STRIPE"]) == 0
+    out = capsys.readouterr().out
+    assert stripe.id in out
+    assert health.id in out
+    assert github.id not in out
+
+    assert cli_main(["list", "demo", "--data-file", str(path), "--method", "get"]) == 0
+    out = capsys.readouterr().out
+    assert health.id in out
+    assert stripe.id not in out
+    assert github.id not in out
+
+    # --json carries exactly the same filtered set.
+    assert cli_main(["list", "demo", "--data-file", str(path), "--q", "github", "--json"]) == 0
+    payload = json.loads(capsys.readouterr().out)
+    assert [row["id"] for row in payload["requests"]] == [github.id]
+
+
 def test_cli_list_body_and_json_options(tmp_path, capsys) -> None:
     path = tmp_path / "store.json"
     record = _record(body="payload here")

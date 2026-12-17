@@ -61,13 +61,23 @@ def fetch_requests(
     token: str,
     *,
     include_body: bool,
+    q: str | None = None,
+    method: str | None = None,
     timeout: float = 10.0,
 ) -> list[dict[str, Any]]:
-    """Read up to the store cap of requests for one bin, newest first."""
+    """Read up to the store cap of requests for one bin, newest first.
+
+    ``q`` and ``method`` are forwarded to the inspector API, which matches
+    ``q`` case-insensitively against path, query, body, and headers.
+    """
     filters = [
         f"limit={REQUEST_LIMIT}",
         f"include_body={'true' if include_body else 'false'}",
     ]
+    if q:
+        filters.append(f"q={quote(q, safe='')}")
+    if method:
+        filters.append(f"method={quote(method, safe='')}")
     request = Request(
         f"{url}/api/bins/{quote(bin_id, safe='')}?{'&'.join(filters)}",
         headers={"Accept": "application/json"},
@@ -178,14 +188,18 @@ def follow(
     once: bool = False,
     include_body: bool = False,
     as_json: bool = False,
+    q: str | None = None,
+    method: str | None = None,
     output: Callable[[str], None] | None = None,
     fetch: Callable[..., list[dict[str, Any]]] = fetch_requests,
     sleep: Callable[[float], None] = time.sleep,
 ) -> int:
     """Print new requests until interrupted (or once with ``once``).
 
-    Raises :class:`TailError` for a bad URL or a failed API call, and lets
-    ``KeyboardInterrupt`` propagate so the CLI can exit quietly.
+    ``q`` and ``method`` filter the followed requests (the same match as the
+    inspector's search and method filters). Raises :class:`TailError` for a
+    bad URL or a failed API call, and lets ``KeyboardInterrupt`` propagate so
+    the CLI can exit quietly.
     """
     if not math.isfinite(interval) or interval < MIN_INTERVAL:
         raise TailError(f"interval must be >= {MIN_INTERVAL}")
@@ -193,10 +207,10 @@ def follow(
     write = output or (lambda line: print(line, flush=True))
     # Everything already in the bin is history: start at "now".
     seen = _RecentIds()
-    for row in fetch(base, bin_id, token, include_body=include_body):
+    for row in fetch(base, bin_id, token, include_body=include_body, q=q, method=method):
         seen.add(row["id"])
     while True:
-        rows = fetch(base, bin_id, token, include_body=include_body)
+        rows = fetch(base, bin_id, token, include_body=include_body, q=q, method=method)
         for row in reversed(rows):
             if row["id"] in seen:
                 continue
