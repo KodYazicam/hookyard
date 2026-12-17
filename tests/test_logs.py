@@ -18,6 +18,12 @@ from hookyard.logs import (
         ("/ws?token=a%20b&x=1", "/ws?token=[redacted]&x=1"),
         ("/?TOKEN=secret", "/?TOKEN=[redacted]"),
         ("/?token=one&token=two", "/?token=[redacted]&token=[redacted]"),
+        # The server decodes the name before authenticating, so the log must
+        # redact any percent-encoded spelling of "token" too.
+        ("/?%74oken=secret", "/?%74oken=[redacted]"),
+        ("/?%54%4F%4B%45%4E=secret", "/?%54%4F%4B%45%4E=[redacted]"),
+        ("/?access_token=keep&token=secret", "/?access_token=keep&token=[redacted]"),
+        ("/?foo=1;token=secret", "/?foo=1;token=[redacted]"),
         # Longer parameter names are not the token parameter.
         ("mytoken=keep access_token=keep", "mytoken=keep access_token=keep"),
         ("no query here", "no query here"),

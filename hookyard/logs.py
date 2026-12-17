@@ -10,15 +10,33 @@ from __future__ import annotations
 
 import logging
 import re
+from urllib.parse import unquote
 
 REDACTED = "[redacted]"
 # Match the query parameter, not a longer name like access_token or mytoken:
 # the \b only fires between a non-word character (or the start) and "token".
 TOKEN_QUERY_RE = re.compile(r"(?i)(\btoken=)[^&\s\"]*")
+# A query pair in a logged request line: separator, name, value. The name is
+# matched raw because the server decodes it before comparing it to "token".
+QUERY_PAIR_RE = re.compile(r"(?i)([?&;])([^=&\s\"]+)=([^&\s\"]*)")
+
+
+def _redact_pair(match: re.Match[str]) -> str:
+    separator, name, _value = match.groups()
+    if unquote(name).lower() != "token":
+        return match.group(0)
+    # Keep the original spelling of the name: only the value is a secret.
+    return f"{separator}{name}={REDACTED}"
 
 
 def redact_token(value: str) -> str:
-    """Replace every ``token=...`` query value in a log string."""
+    """Replace every ``token=...`` query value in a log string.
+
+    The name may be percent-encoded (``%74oken``) or cased differently, since
+    the server decodes it before authenticating. The literal fallback also
+    covers a bare ``token=`` outside a query pair.
+    """
+    value = QUERY_PAIR_RE.sub(_redact_pair, value)
     return TOKEN_QUERY_RE.sub(rf"\1{REDACTED}", value)
 
 
