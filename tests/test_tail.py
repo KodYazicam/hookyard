@@ -210,13 +210,43 @@ def test_follow_rejects_a_bad_interval(interval: float) -> None:
         tail.follow("demo", interval=interval, once=True)
 
 
-def test_recent_ids_stays_bounded() -> None:
-    seen = tail._RecentIds(limit=2)
+def test_recent_ids_keeps_only_ids_in_the_latest_window() -> None:
+    seen = tail._RecentIds()
     for ident in ("a", "b", "c"):
         seen.add(ident)
+    seen.retain(["b", "c", "d"])
     assert "a" not in seen
     assert "b" in seen
     assert "c" in seen
+    assert "d" not in seen
+
+
+def test_follow_does_not_reprint_requests_that_leave_the_api_window() -> None:
+    # A bin at the API window size: every new request pushes the oldest row out.
+    window = [
+        {"id": f"old{index}", "method": "POST", "path": "/hook"}
+        for index in range(tail.REQUEST_LIMIT)
+    ]
+    polls = 0
+
+    def fetch(*_args, **_kwargs):
+        return list(window)
+
+    def shift(_interval: float) -> None:
+        nonlocal polls
+        if polls == 3:
+            raise KeyboardInterrupt
+        polls += 1
+        window.insert(0, {"id": f"new{polls}", "method": "POST", "path": "/hook"})
+        window.pop()
+
+    lines: list[str] = []
+    with pytest.raises(KeyboardInterrupt):
+        tail.follow("demo", output=lines.append, fetch=fetch, sleep=shift)
+    printed = [line.rsplit("[", 1)[1].rstrip("]") for line in lines]
+    # Every request is printed once: the rows that left the window are not
+    # mistaken for new ones on the next poll.
+    assert printed == ["new1", "new2", "new3"]
 
 
 def test_format_request_includes_the_body_and_tolerates_surrogates() -> None:
