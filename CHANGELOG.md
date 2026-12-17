@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A live-feed broadcast is serialized once for every connected client instead
+  of once per client, and a record carrying a lone surrogate no longer drops
+  every WebSocket: the frame is ASCII-escaped like every other stored text,
+  so the feed keeps working for imported or hand-edited records.
+  ([#171](https://github.com/KodYazicam/hookyard/issues/171))
+
 - The live feed accepts the same origin spelled with or without a default
   port (`https://example.com` vs `X-Forwarded-Host: example.com:443`), which
   a reverse proxy may send either way, while still rejecting a page on a
