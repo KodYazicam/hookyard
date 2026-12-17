@@ -842,6 +842,17 @@ def test_app_catch_and_api() -> None:
     assert client.get("/").status_code == 200
 
 
+def test_catch_keeps_the_url_path_separate_from_a_path_query_parameter() -> None:
+    app = create_app()
+    client = TestClient(app)
+    client.post("/b/demo?path=/admin", content=b"x")
+    client.post("/b/demo/hooks/stripe?path=/other", content=b"y")
+    records = app.state.store.list("demo")
+    # Newest first; the query parameter never becomes the stored path.
+    assert [record.path for record in records] == ["/hooks/stripe", "/"]
+    assert [record.query for record in records] == ["path=/other", "path=/admin"]
+
+
 def test_store_filters_before_limit() -> None:
     store = MemoryStore(limit=10)
     bin_id = store.create_bin("demo")

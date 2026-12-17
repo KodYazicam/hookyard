@@ -15,6 +15,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and a replay preset with `"sign": "svix"` sends fresh headers.
   ([#149](https://github.com/KodYazicam/hookyard/issues/149))
 
+### Fixed
+
+- A `?path=` query parameter no longer replaces the captured request path.
+  The catch handler declared `path` in its signature, so on `/b/{bin_id}`
+  FastAPI bound it as a query parameter and stored `//admin` instead of `/`.
+  The path now comes from the matched route.
+  ([#151](https://github.com/KodYazicam/hookyard/issues/151))
+
 ## [1.6.0] - 2026-12-17
 
 A feature and security release for the inspector. A bin can now be removed
