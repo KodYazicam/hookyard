@@ -26,6 +26,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   ([#174](https://github.com/KodYazicam/hookyard/pull/174), closes
   [#173](https://github.com/KodYazicam/hookyard/issues/173))
 
+- An OpenAPI path item written as a `$ref` (including 3.1
+  `components.pathItems`) is resolved, so its operations are listed and can
+  match a capture; sibling fields next to the reference win over the target.
+  ([#179](https://github.com/KodYazicam/hookyard/pull/179), closes
+  [#176](https://github.com/KodYazicam/hookyard/issues/176))
+
 ## [1.7.1] - 2026-12-17
 
 A correctness patch for the live feed and the HTTP API. A broadcast is now
