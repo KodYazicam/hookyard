@@ -15,6 +15,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   ([#178](https://github.com/KodYazicam/hookyard/pull/178), closes
   [#175](https://github.com/KodYazicam/hookyard/issues/175))
 
+- An OpenAPI path item written as a `$ref` (including 3.1
+  `components.pathItems`) is resolved, so its operations are listed and can
+  match a capture; sibling fields next to the reference win over the target.
+  ([#179](https://github.com/KodYazicam/hookyard/pull/179), closes
+  [#176](https://github.com/KodYazicam/hookyard/issues/176))
+
 ## [1.7.2] - 2026-12-17
 
 A robustness patch for small and hostile input. A WebSocket `Origin` with an
