@@ -17,6 +17,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The access log redacts a token query parameter whose name is
+  percent-encoded (`?%74oken=…`) or cased differently, matching what the
+  server actually authenticates instead of only the literal `token=` text.
+  ([#157](https://github.com/KodYazicam/hookyard/issues/157))
+
 - Replay reports an unresolvable hostname instead of returning a 500 when
   `getaddrinfo` rejects it with `UnicodeError` (an empty or over-long label, a
   surrogate). The attempt now comes back as a normal `{"ok": false}` replay
