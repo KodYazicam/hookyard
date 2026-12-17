@@ -63,12 +63,14 @@ def test_fetch_requests_sends_the_token_and_filters() -> None:
             "demo",
             "tok",
             include_body=False,
+            q="foo bar",
+            method="POST",
         )
     finally:
         server.shutdown()
         server.server_close()
     assert [row["id"] for row in rows] == ["a"]
-    assert seen["path"] == "/api/bins/demo?limit=500&include_body=false"
+    assert seen["path"] == ("/api/bins/demo?limit=500&include_body=false&q=foo%20bar&method=POST")
     assert seen["auth"] == "Bearer tok"
 
 
@@ -182,6 +184,20 @@ def test_follow_skips_history_and_prints_new_requests_oldest_first() -> None:
     lines: list[str] = []
     assert tail.follow("demo", once=True, as_json=True, output=lines.append, fetch=fetch) == 0
     assert [json.loads(line)["id"] for line in lines] == ["new1", "new2"]
+
+
+def test_follow_forwards_filters_to_fetch() -> None:
+    seen: list[dict] = []
+
+    def fetch(*_args, **kwargs):
+        seen.append(kwargs)
+        return []
+
+    assert tail.follow("demo", once=True, q="stripe", method="post", fetch=fetch) == 0
+    assert seen == [
+        {"include_body": False, "q": "stripe", "method": "post"},
+        {"include_body": False, "q": "stripe", "method": "post"},
+    ]
 
 
 def test_follow_polls_until_interrupted() -> None:
@@ -320,6 +336,10 @@ def test_cli_tail_dispatches(monkeypatch: pytest.MonkeyPatch) -> None:
                 "0.5",
                 "--body",
                 "--json",
+                "--q",
+                "stripe",
+                "--method",
+                "POST",
             ]
         )
         == 0
@@ -332,6 +352,8 @@ def test_cli_tail_dispatches(monkeypatch: pytest.MonkeyPatch) -> None:
         "once": True,
         "include_body": True,
         "as_json": True,
+        "q": "stripe",
+        "method": "POST",
     }
 
 

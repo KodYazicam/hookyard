@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `hookyard tail` and the offline `hookyard list` accept `--q TEXT` and
+  `--method METHOD`, the same filters as the UI search and the API: text is
+  matched case-insensitively against path, query string, body, and headers.
+  ([#194](https://github.com/KodYazicam/hookyard/pull/194), closes
+  [#193](https://github.com/KodYazicam/hookyard/issues/193))
+
 ### Fixed
 
 - A validation error that echoes input JSON cannot render answers `422`

@@ -326,6 +326,12 @@ def _tail_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="print one JSON object per request instead of a summary line",
     )
+    parser.add_argument(
+        "--q",
+        default=None,
+        help="only show requests matching this text (path, query, body, headers)",
+    )
+    parser.add_argument("--method", default=None, help="only show this HTTP method")
     return parser
 
 
@@ -342,6 +348,8 @@ def _tail_command(argv: list[str]) -> int:
             once=args.once,
             include_body=args.body,
             as_json=args.json,
+            q=args.q,
+            method=args.method,
         )
     except TailError as error:
         _err(error)
@@ -427,6 +435,12 @@ def _list_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--body", action="store_true", help="include request bodies")
     parser.add_argument("--json", action="store_true", help="machine-readable output")
+    parser.add_argument(
+        "--q",
+        default=None,
+        help="only show requests matching this text (path, query, body, headers)",
+    )
+    parser.add_argument("--method", default=None, help="only show this HTTP method")
     return parser
 
 
@@ -481,7 +495,12 @@ def _list_command(argv: list[str]) -> int:
     if args.bin not in store.bins():
         _err(f"bin {args.bin!r} not found in {args.data_file}")
         return 1
-    records = store.list(args.bin, limit=min(args.limit, store.limit))
+    records = store.list(
+        args.bin,
+        limit=min(args.limit, store.limit),
+        q=args.q,
+        method=args.method,
+    )
     if args.json:
         rows = []
         for record in records:
