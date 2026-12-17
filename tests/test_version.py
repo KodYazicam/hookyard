@@ -3,7 +3,10 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+from fastapi.testclient import TestClient
+
 import hookyard
+from hookyard.app import create_app
 
 
 def test_version_matches_pyproject() -> None:
@@ -21,3 +24,22 @@ def test_version_matches_pyproject() -> None:
     match = re.search(r'^version = "([^"]+)"$', project, re.MULTILINE)
     assert match is not None, "pyproject.toml has no project version"
     assert hookyard.__version__ == match.group(1)
+
+
+def test_openapi_document_reports_the_package_version() -> None:
+    """The schema served at /openapi.json carries the real version."""
+    document = TestClient(create_app()).get("/openapi.json").json()
+    assert document["info"]["version"] == hookyard.__version__
+
+
+def test_openapi_document_has_unique_operation_ids() -> None:
+    """The catch routes would repeat one id per method; they stay out."""
+    document = TestClient(create_app()).get("/openapi.json").json()
+    ids = [
+        operation["operationId"]
+        for methods in document["paths"].values()
+        for operation in methods.values()
+        if isinstance(operation, dict) and "operationId" in operation
+    ]
+    assert ids
+    assert len(ids) == len(set(ids))

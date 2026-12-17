@@ -16,6 +16,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 
+from . import __version__
 from .archive import ARCHIVE_VERSION, ArchiveError, export_payload, import_archive, parse_archive
 from .audit import (
     AUDIT_BUFFER_SIZE,
@@ -234,6 +235,9 @@ def create_app(
     presets = {preset.name: preset for preset in (replay_presets or [])}
     app = FastAPI(
         title="hookyard",
+        # The document served at /openapi.json must not claim a placeholder
+        # version: clients generated from it carry the value.
+        version=__version__,
         docs_url=None,
         redoc_url=None,
         default_response_class=SafeJSONResponse,
@@ -664,13 +668,19 @@ def create_app(
             # registered in the hub.
             hub.disconnect(ws)
 
+    # The catch URLs take any HTTP request a vendor sends; they are not a
+    # client-facing API. FastAPI derives one operation id per route from the
+    # route's method set, so registering them would repeat the same id for
+    # every method. Keep them out of /openapi.json.
     @app.api_route(
         "/b/{bin_id}",
         methods=["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"],
+        include_in_schema=False,
     )
     @app.api_route(
         "/b/{bin_id}/{path:path}",
         methods=["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"],
+        include_in_schema=False,
     )
     async def catch(bin_id: str, request: Request) -> Response:
         if not BIN_ID_RE.fullmatch(bin_id) or bin_id in DOT_SEGMENT_IDS:
