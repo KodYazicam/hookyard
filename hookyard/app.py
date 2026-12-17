@@ -571,9 +571,12 @@ def create_app(
         "/b/{bin_id}/{path:path}",
         methods=["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"],
     )
-    async def catch(bin_id: str, request: Request, path: str = "") -> Response:
+    async def catch(bin_id: str, request: Request) -> Response:
         if not BIN_ID_RE.fullmatch(bin_id):
             return SafeJSONResponse({"error": "invalid bin id"}, status_code=400)
+        # Read the path from the matched route. Declaring it in the signature
+        # would bind a ?path= query parameter on the shorter /b/{bin_id} route.
+        path = request.path_params.get("path") or ""
         chunks: list[bytes] = []
         total = 0
         async for chunk in request.stream():
