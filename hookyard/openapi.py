@@ -109,8 +109,11 @@ def operations(doc: dict[str, Any], base_url: str | None = None) -> list[Operati
     if not isinstance(paths, dict):
         return []
     found: list[Operation] = []
-    for path, item in paths.items():
-        if not isinstance(path, str) or not isinstance(item, dict):
+    for path, raw_item in paths.items():
+        if not isinstance(path, str):
+            continue
+        item = _resolve_path_item(doc, raw_item)
+        if not isinstance(item, dict):
             continue
         for method in HTTP_METHODS:
             operation = item.get(method)
@@ -392,3 +395,22 @@ def _resolve(doc: dict[str, Any], node: Any, seen: set[str] | None = None) -> An
             return None
         target = target[part]
     return target
+
+
+def _resolve_path_item(doc: dict[str, Any], item: Any) -> Any:
+    """Resolve a Path Item Object ``$ref`` and keep its sibling fields.
+
+    A path item may reference another one (OpenAPI 3.0 allows any local
+    object; 3.1 adds ``components.pathItems``). Siblings next to ``$ref`` are
+    merged over the referenced fields: the spec leaves that overlap
+    undefined, and local fields winning is what common tooling does. A
+    broken or external reference contributes only the siblings, exactly
+    like the inline object would without them.
+    """
+    if not isinstance(item, dict) or not isinstance(item.get("$ref"), str):
+        return item
+    resolved = _resolve(doc, item)
+    siblings = {key: value for key, value in item.items() if key != "$ref"}
+    if not isinstance(resolved, dict):
+        return siblings
+    return {**resolved, **siblings}
