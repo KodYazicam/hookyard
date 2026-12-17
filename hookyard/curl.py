@@ -70,7 +70,9 @@ def curl_command(
         # an unfilled {param}.
         "--globoff",
         "--request",
-        record.method,
+        # A method from an imported archive or a hand-edited data file is not
+        # guaranteed to be a bare HTTP token; quote it like every other value.
+        shlex.quote(record.method),
         shlex.quote(url),
     ]
     parts.extend(_header_args(record.headers, redact_sensitive=redact_sensitive))

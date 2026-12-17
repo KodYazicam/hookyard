@@ -128,6 +128,14 @@ def test_write_archive_reports_unwritable_path(tmp_path) -> None:
             {
                 "version": 1,
                 "bin": "demo",
+                "requests": [dict(_record("demo").to_dict(), method="POST; touch /tmp/pwned")],
+            },
+            "method.*HTTP method token",
+        ),
+        (
+            {
+                "version": 1,
+                "bin": "demo",
                 "requests": [
                     dict(_record("demo").to_dict(), id="same"),
                     dict(_record("demo").to_dict(), id="same"),
