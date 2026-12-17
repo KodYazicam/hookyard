@@ -17,6 +17,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- An OpenAPI 3.1 `type` union (`["string", "null"]`) no longer crashes
+  startup: the first non-`null` member is used for the example. A
+  path-parameter example containing a lone surrogate is percent-encoded with
+  replacement instead of raising `UnicodeEncodeError`.
+  ([#159](https://github.com/KodYazicam/hookyard/issues/159))
+
 - The access log redacts a token query parameter whose name is
   percent-encoded (`?%74oken=…`) or cased differently, matching what the
   server actually authenticates instead of only the literal `token=` text.
