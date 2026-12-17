@@ -114,7 +114,12 @@ def _ip_is_blocked(ip: ipaddress.IPv4Address | ipaddress.IPv6Address, allow_remo
 
 
 def _resolve_ips(hostname: str) -> list[ipaddress.IPv4Address | ipaddress.IPv6Address]:
-    infos = socket.getaddrinfo(hostname, None, type=socket.SOCK_STREAM)
+    try:
+        infos = socket.getaddrinfo(hostname, None, type=socket.SOCK_STREAM)
+    except UnicodeError as error:
+        # An empty or over-long label (or a surrogate) is a ValueError, not an
+        # OSError; report it like any other unusable name.
+        raise OSError("invalid hostname") from error
     ips: list[ipaddress.IPv4Address | ipaddress.IPv6Address] = []
     for info in infos:
         sockaddr = info[4]

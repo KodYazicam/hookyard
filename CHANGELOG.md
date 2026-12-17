@@ -17,6 +17,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Replay reports an unresolvable hostname instead of returning a 500 when
+  `getaddrinfo` rejects it with `UnicodeError` (an empty or over-long label, a
+  surrogate). The attempt now comes back as a normal `{"ok": false}` replay
+  failure and is audited with status 0.
+  ([#155](https://github.com/KodYazicam/hookyard/issues/155))
+
 - JSON the standard parser accepts but cannot analyze no longer crashes:
   a capture with an oversized integer answers normally instead of a 500
   after storing it, request diffs fall back to a text diff, and the archive,
