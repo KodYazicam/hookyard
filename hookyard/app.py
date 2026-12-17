@@ -3,12 +3,15 @@ from __future__ import annotations
 import asyncio
 import hmac
 import json
+import math
 import re
 from pathlib import Path
 from typing import Annotated, Any
 from urllib.parse import urlparse, urlsplit
 
 from fastapi import Body, FastAPI, Request, WebSocket, WebSocketDisconnect
+from fastapi.encoders import jsonable_encoder
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
@@ -117,6 +120,31 @@ class SafeJSONResponse(JSONResponse):
         ).encode("utf-8", errors="replace")
 
 
+def _renderable_errors(errors: Any) -> Any:
+    """Make FastAPI's validation-error detail safe to render.
+
+    The detail echoes the offending input. A JSON body can carry a lone
+    surrogate or a non-finite float (json.loads accepts NaN and Infinity),
+    and a raw request body is arbitrary bytes: Starlette's JSONResponse
+    crashes on all of them instead of answering 422.
+    """
+
+    def clean(value: Any) -> Any:
+        if isinstance(value, str):
+            return value.encode("utf-8", "replace").decode("utf-8")
+        if isinstance(value, (bytes, bytearray)):
+            return bytes(value).decode("utf-8", "replace")
+        if isinstance(value, float) and not math.isfinite(value):
+            return repr(value)
+        if isinstance(value, dict):
+            return {str(clean(key)): clean(item) for key, item in value.items()}
+        if isinstance(value, (list, tuple)):
+            return [clean(item) for item in value]
+        return value
+
+    return clean(errors)
+
+
 def _bearer_credentials(header: str) -> str | None:
     """Return the credentials of a ``Bearer`` Authorization header.
 
@@ -219,6 +247,16 @@ def create_app(
     replay_limit = resolve_replay_rate_limit(replay_rate_limit)
     app.state.replay_limiter = ReplayLimiter(replay_limit)
     app.state.replay_audit = ReplayAudit()
+
+    @app.exception_handler(RequestValidationError)
+    async def validation_error_handler(request: Request, exc: RequestValidationError) -> Response:
+        # The default handler renders the echoed input with JSONResponse,
+        # which cannot encode a surrogate, a non-finite float, or bytes that
+        # are not UTF-8. The request is still invalid, so answer 422.
+        return SafeJSONResponse(
+            {"detail": jsonable_encoder(_renderable_errors(exc.errors()))},
+            status_code=422,
+        )
 
     if STATIC.exists():
         app.mount("/static", StaticFiles(directory=STATIC), name="static")
