@@ -120,6 +120,34 @@ def test_load_spec_rejects_bad_documents(tmp_path, payload: str, message: str) -
         load_spec(path)
 
 
+def test_load_spec_reports_json_the_parser_cannot_analyze(tmp_path) -> None:
+    path = tmp_path / "spec.json"
+    path.write_text("[" * 10_000 + "]" * 10_000, encoding="utf-8")
+    with pytest.raises(ValueError, match="nested too deeply"):
+        load_spec(path)
+
+    path.write_text('{"openapi": "3.0.0", "x": ' + "1" * 5000 + "}", encoding="utf-8")
+    with pytest.raises(ValueError, match="not valid JSON"):
+        load_spec(path)
+
+
+def test_operations_skip_an_example_that_cannot_be_serialized() -> None:
+    example: dict = {}
+    node = example
+    for _ in range(4_000):
+        node["next"] = {}
+        node = node["next"]
+    doc = {
+        "openapi": "3.0.0",
+        "paths": {
+            "/x": {"post": {"requestBody": {"content": {"application/json": {"example": example}}}}}
+        },
+    }
+    found = operations(doc)
+    assert len(found) == 1
+    assert found[0].body is None
+
+
 def test_load_spec_missing_file(tmp_path) -> None:
     with pytest.raises(ValueError, match="cannot read OpenAPI file"):
         load_spec(tmp_path / "missing.json")

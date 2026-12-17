@@ -36,6 +36,14 @@ def test_deeply_nested_json_falls_back_to_text() -> None:
     assert deep in body["unified"]
 
 
+def test_unparseable_integer_falls_back_to_text() -> None:
+    body = '{"n": ' + "1" * 5000 + "}"
+    result = diff_requests(_record(body=body), _record(body='{"n": 2}'))
+    body_diff = result["changes"]["body"]
+    assert body_diff["left_format"] == "text"
+    assert body_diff["right_format"] == "json"
+
+
 def test_identical_requests_are_same() -> None:
     left = _record()
     right = _record()

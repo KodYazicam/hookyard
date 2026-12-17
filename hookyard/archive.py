@@ -83,6 +83,10 @@ def load_archive(path: str | Path) -> Archive:
         ) from error
     except RecursionError:
         raise ArchiveError(f"{file} is nested too deeply to parse") from None
+    except ValueError as error:
+        # json.loads raises a plain ValueError for an integer past the
+        # int-digit limit, which is not a JSONDecodeError.
+        raise ArchiveError(f"{file} is not valid JSON: {error}") from error
     return parse_archive(raw, source=str(file))
 
 

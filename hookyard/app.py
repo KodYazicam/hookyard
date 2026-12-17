@@ -631,9 +631,10 @@ def create_app(
                         return SafeJSONResponse(
                             {"error": "invalid discord signature"}, status_code=401
                         )
-            except (json.JSONDecodeError, RecursionError):
-                # Deeply nested JSON exhausts the scanner; it was still a
-                # valid capture, so answer normally instead of failing.
+            except (ValueError, RecursionError):
+                # Deep nesting exhausts the scanner and a huge integer hits
+                # the int-digit limit; both raise from json.loads. The body
+                # was still a valid capture, so answer normally.
                 pass
         return SafeJSONResponse({"ok": True, "id": record.id, "bin": bin_id})
 

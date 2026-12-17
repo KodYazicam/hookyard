@@ -127,6 +127,17 @@ def test_load_presets_rejects_bad_files(tmp_path, payload: str, message: str) ->
         load_presets(path)
 
 
+def test_load_presets_reports_json_the_parser_cannot_analyze(tmp_path) -> None:
+    path = tmp_path / "presets.json"
+    path.write_text("[" * 10_000 + "]" * 10_000, encoding="utf-8")
+    with pytest.raises(ValueError, match="nested too deeply"):
+        load_presets(path)
+
+    path.write_text('{"presets": [], "x": ' + "1" * 5000 + "}", encoding="utf-8")
+    with pytest.raises(ValueError, match="not valid JSON"):
+        load_presets(path)
+
+
 def test_load_presets_missing_file(tmp_path) -> None:
     with pytest.raises(ValueError, match="cannot read presets file"):
         load_presets(tmp_path / "missing.json")

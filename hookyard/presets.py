@@ -34,6 +34,12 @@ def load_presets(path: str | Path) -> list[ReplayPreset]:
         raw = json.loads(text)
     except json.JSONDecodeError as error:
         raise ValueError(f"{file} is not valid JSON: {error.msg} (line {error.lineno})") from error
+    except RecursionError:
+        raise ValueError(f"{file} is nested too deeply to parse") from None
+    except ValueError as error:
+        # json.loads raises a plain ValueError for an integer past the
+        # int-digit limit, which is not a JSONDecodeError.
+        raise ValueError(f"{file} is not valid JSON: {error}") from error
 
     if isinstance(raw, dict):
         entries = raw.get("presets")
