@@ -209,4 +209,8 @@ def follow(
         seen.retain(row["id"] for row in rows)
         if once:
             return 0
-        sleep(interval)
+        try:
+            sleep(interval)
+        except OverflowError as error:
+            # A finite interval past the platform's time_t range.
+            raise TailError(f"interval {interval:g} is too large for this platform") from error

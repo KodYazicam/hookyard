@@ -31,6 +31,12 @@ Related: [#178 - fix: bracket an IPv6 host in the startup banner](https://github
 
 ### Fixed
 
+- A huge but finite `--timeout` (or `tail --interval`) is reported as a
+  failed replay or a `TailError` instead of an uncaught `OverflowError` from
+  the platform's `settimeout()`/`sleep()`.
+  ([#186](https://github.com/KodYazicam/hookyard/pull/186), closes
+  [#185](https://github.com/KodYazicam/hookyard/issues/185))
+
 - Terminal output never crashes on text UTF-8 cannot encode: a lone surrogate
   from a data file, an OpenAPI document, or an undecodable file name is
   replaced instead of raising `UnicodeEncodeError`. `hookyard prune` used to

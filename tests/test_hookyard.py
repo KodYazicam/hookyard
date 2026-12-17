@@ -614,6 +614,19 @@ def test_https_replay_fails_cleanly_instead_of_raising() -> None:
     }
 
 
+def test_replay_reports_a_timeout_too_large_for_the_platform() -> None:
+    # settimeout() raises OverflowError for a finite value past time_t's range;
+    # that must be a failed replay, not an exception out of the library.
+    record = new_record("demo", "POST", "/hook", "", {}, "x", "127.0.0.1")
+    result = replay(record, "http://127.0.0.1:1/hook", timeout=1e300)
+    assert result == {
+        "ok": False,
+        "status": 0,
+        "headers": {},
+        "body": "timeout is too large",
+    }
+
+
 def test_replay_returns_generic_failure_on_read_timeout() -> None:
     server = socket.socket()
     server.bind(("127.0.0.1", 0))

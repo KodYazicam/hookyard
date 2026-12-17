@@ -210,6 +210,14 @@ def test_follow_rejects_a_bad_interval(interval: float) -> None:
         tail.follow("demo", interval=interval, once=True)
 
 
+def test_follow_reports_an_interval_too_large_for_sleep() -> None:
+    def overflow(_interval: float) -> None:
+        raise OverflowError("timestamp out of range for platform time_t")
+
+    with pytest.raises(tail.TailError, match="too large"):
+        tail.follow("demo", interval=1e300, fetch=lambda *_a, **_k: [], sleep=overflow)
+
+
 def test_recent_ids_keeps_only_ids_in_the_latest_window() -> None:
     seen = tail._RecentIds()
     for ident in ("a", "b", "c"):
