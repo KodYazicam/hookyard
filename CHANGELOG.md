@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The UI stops reconnecting to a rejected live feed. A handshake rejected for
+  a bad token is an HTTP 403, which the browser reports as close code 1006
+  (not 1008), so the page retried forever and never said why. It now probes
+  the API once on an abnormal close and shows `feed rejected (check token)`
+  after a 401; a real outage still reconnects with backoff.
+  ([#145](https://github.com/KodYazicam/hookyard/issues/145))
+
 - `hookyard tail` escapes terminal control characters in captured values
   (`\x1b`, `\r`, `\x07`, C1 controls) instead of writing them to the terminal,
   so a webhook sender cannot recolor, overwrite, or hide the operator's
