@@ -299,19 +299,25 @@ def create_app(
             if max_items < 1:
                 return SafeJSONResponse({"error": "limit must be >= 1"}, status_code=400)
         max_items = min(max_items, store.limit, MAX_LIMIT)
-        records = store.list(
-            bin_id,
-            limit=max_items,
-            q=query_text or None,
-            method=method_filter or None,
-        )
-        rows = []
-        for record in records:
-            data = record.to_dict()
-            if not include_body:
-                data.pop("body", None)
-            rows.append(data)
-        return {"bin": bin_id, "requests": rows}
+
+        def build() -> SafeJSONResponse:
+            # Filtering scans every stored body and the response copies them:
+            # run the whole read in the threadpool so a large bin cannot stall
+            # captures, /health, or the live feed.
+            rows = []
+            for record in store.list(
+                bin_id,
+                limit=max_items,
+                q=query_text or None,
+                method=method_filter or None,
+            ):
+                data = record.to_dict()
+                if not include_body:
+                    data.pop("body", None)
+                rows.append(data)
+            return SafeJSONResponse({"bin": bin_id, "requests": rows})
+
+        return await run_in_threadpool(build)
 
     @app.delete("/api/bins/{bin_id}")
     async def clear_bin(bin_id: str, purge: bool = False) -> Response:
@@ -338,30 +344,38 @@ def create_app(
                 {"error": "left and right request ids are required"},
                 status_code=400,
             )
-        left_record = store.get(bin_id, left)
-        right_record = store.get(bin_id, right)
-        if not left_record or not right_record:
-            return SafeJSONResponse({"error": "not found"}, status_code=404)
-        return {"bin": bin_id, **diff_requests(left_record, right_record)}
+
+        def compare() -> SafeJSONResponse:
+            # Two full bodies plus a unified diff: keep it off the event loop.
+            left_record = store.get(bin_id, left)
+            right_record = store.get(bin_id, right)
+            if not left_record or not right_record:
+                return SafeJSONResponse({"error": "not found"}, status_code=404)
+            return SafeJSONResponse({"bin": bin_id, **diff_requests(left_record, right_record)})
+
+        return await run_in_threadpool(compare)
 
     @app.get("/api/bins/{bin_id}/export")
     async def export_bin(bin_id: str) -> Response:
-        if bin_id not in store.bins():
-            return SafeJSONResponse({"error": "not found"}, status_code=404)
-        records = store.list(bin_id, limit=store.limit)
-        try:
-            payload = export_payload(bin_id, records)
-        except ArchiveError as error:
-            # A bin loaded from a hand-edited data file (or created through the
-            # library) may not have a URL-safe id, so its archive could never be
-            # imported again. Report that instead of failing with a 500.
-            return SafeJSONResponse({"error": str(error)}, status_code=400)
-        return SafeJSONResponse(payload)
+        def build() -> SafeJSONResponse:
+            # Every request is copied into the archive document, so the whole
+            # read and its serialization run in the threadpool.
+            if bin_id not in store.bins():
+                return SafeJSONResponse({"error": "not found"}, status_code=404)
+            records = store.list(bin_id, limit=store.limit)
+            try:
+                payload = export_payload(bin_id, records)
+            except ArchiveError as error:
+                # A bin loaded from a hand-edited data file (or created through
+                # the library) may not have a URL-safe id, so its archive could
+                # never be imported again. Report that instead of failing 500.
+                return SafeJSONResponse({"error": str(error)}, status_code=400)
+            return SafeJSONResponse(payload)
+
+        return await run_in_threadpool(build)
 
     @app.get("/api/bins/{bin_id}/share")
     async def share_bin(bin_id: str, redact: bool = True, limit: str | None = None) -> Response:
-        if bin_id not in store.bins():
-            return SafeJSONResponse({"error": "not found"}, status_code=404)
         if limit is None:
             max_items = store.limit
         else:
@@ -372,20 +386,28 @@ def create_app(
             if max_items < 1:
                 return SafeJSONResponse({"error": "limit must be >= 1"}, status_code=400)
             max_items = min(max_items, store.limit)
-        records = store.list(bin_id, limit=max_items)
-        filename = re.sub(r"[^A-Za-z0-9._-]", "_", bin_id)[:64] or "bin"
-        return HTMLResponse(
-            render_share(bin_id, records, redact=redact),
-            headers={
-                "Content-Disposition": f'attachment; filename="{filename}.html"',
-                "Content-Security-Policy": (
-                    "default-src 'none'; style-src 'unsafe-inline'; "
-                    "base-uri 'none'; form-action 'none'"
-                ),
-                "X-Content-Type-Options": "nosniff",
-                "Referrer-Policy": "no-referrer",
-            },
-        )
+
+        def build() -> Response:
+            # Rendering escapes and embeds every captured value; a full bin can
+            # produce a document far larger than the payloads themselves.
+            if bin_id not in store.bins():
+                return SafeJSONResponse({"error": "not found"}, status_code=404)
+            records = store.list(bin_id, limit=max_items)
+            filename = re.sub(r"[^A-Za-z0-9._-]", "_", bin_id)[:64] or "bin"
+            return HTMLResponse(
+                render_share(bin_id, records, redact=redact),
+                headers={
+                    "Content-Disposition": f'attachment; filename="{filename}.html"',
+                    "Content-Security-Policy": (
+                        "default-src 'none'; style-src 'unsafe-inline'; "
+                        "base-uri 'none'; form-action 'none'"
+                    ),
+                    "X-Content-Type-Options": "nosniff",
+                    "Referrer-Policy": "no-referrer",
+                },
+            )
+
+        return await run_in_threadpool(build)
 
     @app.put("/api/bins/{bin_id}/pin")
     async def set_bin_pin(
@@ -409,12 +431,17 @@ def create_app(
 
     @app.get("/api/bins/{bin_id}/{request_id}")
     async def get_request(bin_id: str, request_id: str) -> Response:
-        record = store.get(bin_id, request_id)
-        if not record:
-            return SafeJSONResponse({"error": "not found"}, status_code=404)
-        data = record.to_dict()
-        data["pretty"] = pretty_json(record.body)
-        return SafeJSONResponse(data)
+        def load() -> SafeJSONResponse:
+            # Pretty-printing a large body parses and re-serializes it: off the
+            # event loop together with the record copy.
+            record = store.get(bin_id, request_id)
+            if not record:
+                return SafeJSONResponse({"error": "not found"}, status_code=404)
+            data = record.to_dict()
+            data["pretty"] = pretty_json(record.body)
+            return SafeJSONResponse(data)
+
+        return await run_in_threadpool(load)
 
     @app.get("/api/bins/{bin_id}/{request_id}/curl")
     async def curl_for_request(
