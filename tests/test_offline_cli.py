@@ -402,6 +402,11 @@ def test_cli_replay_rejects_bad_targets_and_timeouts(tmp_path, capsys) -> None:
         assert cli_main(_replay_args(path, "--timeout", timeout)) == 2
         assert "--timeout" in capsys.readouterr().err
 
+    # A huge but finite timeout is a failed replay with a reason, not a
+    # traceback from socket.settimeout().
+    assert cli_main(_replay_args(path, "--timeout", "1e300")) == 1
+    assert "timeout is too large" in capsys.readouterr().out
+
 
 # --- terminal-safe output --------------------------------------------------
 
