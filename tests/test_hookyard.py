@@ -313,6 +313,23 @@ def test_host_allowed_blocks_public_and_metadata() -> None:
     assert ok
 
 
+@pytest.mark.parametrize("host", ["a..b", "x" * 64 + ".com"])
+def test_host_allowed_reports_names_the_resolver_cannot_parse(host: str) -> None:
+    # getaddrinfo raises UnicodeError (a ValueError) for these, not OSError.
+    assert host_allowed(host, False) == (False, "dns failed")
+
+
+def test_replay_reports_a_hostname_the_resolver_rejects() -> None:
+    app = create_app()
+    app.state.store.add(new_record("demo", "POST", "/h", "", {}, "{}", "127.0.0.1"))
+    request_id = app.state.store.list("demo")[0].id
+    client = TestClient(app, raise_server_exceptions=False)
+    res = client.post(f"/api/bins/demo/{request_id}/replay", json={"target": "http://a..b/"})
+    assert res.status_code == 200
+    assert res.json()["ok"] is False
+    assert res.json()["body"] == "dns failed"
+
+
 def test_host_allowed_allows_ipv6_and_mapped_loopback() -> None:
     for host in ("::1", "[::1]", "::ffff:127.0.0.1"):
         ok, reason = host_allowed(host, False)
