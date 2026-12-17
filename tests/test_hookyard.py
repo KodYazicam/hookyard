@@ -2,16 +2,20 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import gc
 import gzip
 import hashlib
 import hmac
 import importlib
+import io
 import ipaddress
 import json
 import socket
 import ssl
 import threading
 import time
+import urllib.error
+import warnings
 import zlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -618,13 +622,85 @@ def test_replay_reports_a_timeout_too_large_for_the_platform() -> None:
     # settimeout() raises OverflowError for a finite value past time_t's range;
     # that must be a failed replay, not an exception out of the library.
     record = new_record("demo", "POST", "/hook", "", {}, "x", "127.0.0.1")
-    result = replay(record, "http://127.0.0.1:1/hook", timeout=1e300)
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        result = replay(record, "http://127.0.0.1:1/hook", timeout=1e300)
+        # socket.create_connection() creates the socket before applying the
+        # timeout; an OverflowError there used to leave it to the GC.
+        gc.collect()
     assert result == {
         "ok": False,
         "status": 0,
         "headers": {},
         "body": "timeout is too large",
     }
+    assert [item for item in caught if issubclass(item.category, ResourceWarning)] == []
+
+
+def test_replay_reports_an_invalid_timeout_without_connecting() -> None:
+    record = new_record("demo", "POST", "/hook", "", {}, "x", "127.0.0.1")
+    for timeout in (-1.0, float("nan")):
+        result = replay(record, "http://127.0.0.1:1/hook", timeout=timeout)
+        assert result == {
+            "ok": False,
+            "status": 0,
+            "headers": {},
+            "body": "timeout is invalid",
+        }
+
+
+class _TrackedHTTPError(urllib.error.HTTPError):
+    """An HTTPError that records whether replay closed it."""
+
+    def __init__(self, fp: io.BytesIO) -> None:
+        super().__init__("http://127.0.0.1/", 500, "boom", {}, fp)
+        self.closed = False
+
+    def close(self) -> None:
+        self.closed = True
+        super().close()
+
+
+def _raise_from_opener(monkeypatch: pytest.MonkeyPatch, error: BaseException) -> None:
+    class Opener:
+        def open(self, request: object, timeout: float | None = None) -> object:
+            raise error
+
+    # hookyard.__init__ exports the replay function under the same name as the
+    # module, so resolve the module through the import system.
+    module = importlib.import_module("hookyard.replay")
+    monkeypatch.setattr(module, "_replay_opener", lambda allow_remote: Opener())
+
+
+def test_replay_closes_an_error_response(monkeypatch: pytest.MonkeyPatch) -> None:
+    # The error body is capped, so a larger one is not read to the end: the
+    # response must still be closed instead of waiting for the GC.
+    error = _TrackedHTTPError(io.BytesIO(b"boom"))
+    _raise_from_opener(monkeypatch, error)
+    record = new_record("demo", "POST", "/hook", "", {}, "x", "127.0.0.1")
+    result = replay(record, "http://127.0.0.1:3000/hook")
+    assert result["status"] == 500
+    assert result["body"] == "boom"
+    assert error.closed
+
+
+def test_replay_reports_a_stalled_error_response(monkeypatch: pytest.MonkeyPatch) -> None:
+    # A timeout while reading the error body used to escape replay().
+    class StalledError(_TrackedHTTPError):
+        def read(self, amt: int | None = None) -> bytes:
+            raise TimeoutError("timed out")
+
+    error = StalledError(io.BytesIO(b""))
+    _raise_from_opener(monkeypatch, error)
+    record = new_record("demo", "POST", "/hook", "", {}, "x", "127.0.0.1")
+    result = replay(record, "http://127.0.0.1:3000/hook")
+    assert result == {
+        "ok": False,
+        "status": 500,
+        "headers": {},
+        "body": "replay failed",
+    }
+    assert error.closed
 
 
 def test_replay_returns_generic_failure_on_read_timeout() -> None:
