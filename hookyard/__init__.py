@@ -16,4 +16,4 @@ __all__ = [
     "verify_slack",
     "verify_stripe",
 ]
-__version__ = "1.7.0"
+__version__ = "1.7.1"

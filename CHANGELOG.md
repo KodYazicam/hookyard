@@ -5,7 +5,17 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [1.7.1] - 2026-12-17
+
+A correctness patch for the live feed and the HTTP API. A broadcast is now
+serialized once for every connected client instead of once per client, origin
+checks accept the same origin with or without a default port, a non-text
+client frame is ignored instead of breaking the feed, large API reads run off
+the event loop so a full bin cannot stall captures or `/health`, and
+`hookyard tail` stops reprinting requests that are still inside the newest-N
+window.
+
+Related: [#166 - fix: stop reprinting requests that leave the tail window](https://github.com/KodYazicam/hookyard/pull/166), [#168 - fix: keep large API reads off the event loop](https://github.com/KodYazicam/hookyard/pull/168), [#170 - fix: match origins by host and port and ignore non-text feed frames](https://github.com/KodYazicam/hookyard/pull/170), [#172 - fix: serialize a live-feed broadcast once for all clients](https://github.com/KodYazicam/hookyard/pull/172).
 
 ### Fixed
 
@@ -13,21 +23,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   of once per client, and a record carrying a lone surrogate no longer drops
   every WebSocket: the frame is ASCII-escaped like every other stored text,
   so the feed keeps working for imported or hand-edited records.
-  ([#171](https://github.com/KodYazicam/hookyard/issues/171))
+  ([#172](https://github.com/KodYazicam/hookyard/pull/172), closes
+  [#171](https://github.com/KodYazicam/hookyard/issues/171))
 
 - The live feed accepts the same origin spelled with or without a default
   port (`https://example.com` vs `X-Forwarded-Host: example.com:443`), which
   a reverse proxy may send either way, while still rejecting a page on a
   different port. A client frame that is not text (binary, or a JSON object)
   is ignored instead of raising `KeyError` and logging a traceback.
-  ([#169](https://github.com/KodYazicam/hookyard/issues/169))
+  ([#170](https://github.com/KodYazicam/hookyard/pull/170), closes
+  [#169](https://github.com/KodYazicam/hookyard/issues/169))
 
 - Large API reads run in the threadpool like captures and mutations:
   listing/searching a bin, reading one request (and pretty-printing it),
   diffing two, exporting an archive, and rendering a share snapshot now
   serialize their response off the event loop. A full bin can no longer
   stall captures, `/health`, or the live feed while it is read.
-  ([#167](https://github.com/KodYazicam/hookyard/issues/167))
+  ([#168](https://github.com/KodYazicam/hookyard/pull/168), closes
+  [#167](https://github.com/KodYazicam/hookyard/issues/167))
 
 - `hookyard tail` no longer reprints requests it has already shown once a bin
   reaches the API's newest-N window: the id window dropped the newest
@@ -35,7 +48,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   new request pushed another old one back into "new". Ids are now kept only
   while they are inside the latest poll's window, which also stays correct
   when a request is deleted from the middle of a bin.
-  ([#165](https://github.com/KodYazicam/hookyard/issues/165))
+  ([#166](https://github.com/KodYazicam/hookyard/pull/166), closes
+  [#165](https://github.com/KodYazicam/hookyard/issues/165))
+
+**Full changelog:** [v1.7.0...v1.7.1](https://github.com/KodYazicam/hookyard/compare/v1.7.0...v1.7.1)
 
 ## [1.7.0] - 2026-12-17
 
