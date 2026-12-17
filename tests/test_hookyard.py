@@ -1194,6 +1194,16 @@ def test_json_non_object_bodies_are_captured_once() -> None:
     assert len(stored) == len(payloads)
 
 
+def test_huge_integer_json_is_captured_and_answered() -> None:
+    app = create_app()
+    client = TestClient(app)
+    body = b'{"n": ' + b"1" * 5000 + b"}"
+    res = client.post("/b/demo", content=body, headers={"content-type": "application/json"})
+    assert res.status_code == 200
+    assert res.json()["ok"] is True
+    assert len(app.state.store.list("demo")) == 1
+
+
 def test_deeply_nested_json_is_captured_without_a_recursion_error() -> None:
     app = create_app()
     client = TestClient(app)
@@ -1453,6 +1463,13 @@ def test_corrupt_data_file_fails_loudly_and_is_preserved(tmp_path) -> None:
     with pytest.raises(ValueError, match="invalid JSON"):
         JsonFileStore(path)
     assert path.read_text(encoding="utf-8") == "{not json"
+
+
+def test_data_file_reports_unparseable_integers(tmp_path) -> None:
+    path = tmp_path / "store.json"
+    path.write_text('{"bins": {}, "n": ' + "1" * 5000 + "}", encoding="utf-8")
+    with pytest.raises(ValueError, match="cannot load data file"):
+        JsonFileStore(path)
 
 
 def test_non_object_data_file_fails_loudly(tmp_path) -> None:

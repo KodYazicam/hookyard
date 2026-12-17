@@ -17,6 +17,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- JSON the standard parser accepts but cannot analyze no longer crashes:
+  a capture with an oversized integer answers normally instead of a 500
+  after storing it, request diffs fall back to a text diff, and the archive,
+  data-file, OpenAPI, and preset loaders report a clean error instead of a
+  traceback. A deeply nested OpenAPI example is skipped instead of killing
+  startup.
+  ([#153](https://github.com/KodYazicam/hookyard/issues/153))
+
 - A `?path=` query parameter no longer replaces the captured request path.
   The catch handler declared `path` in its signature, so on `/b/{bin_id}`
   FastAPI bound it as a query parameter and stored `//admin` instead of `/`.

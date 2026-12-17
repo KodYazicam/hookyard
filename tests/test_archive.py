@@ -157,6 +157,16 @@ def test_load_archive_rejects_invalid_json(tmp_path) -> None:
         archive.load_archive(path)
 
 
+def test_load_archive_rejects_json_the_parser_cannot_analyze(tmp_path) -> None:
+    path = tmp_path / "big.json"
+    path.write_text(
+        '{"version":1,"bin":"demo","requests":[],"x":' + "1" * 5000 + "}",
+        encoding="utf-8",
+    )
+    with pytest.raises(archive.ArchiveError, match="not valid JSON"):
+        archive.load_archive(path)
+
+
 def test_load_archive_rejects_invalid_utf8(tmp_path) -> None:
     path = tmp_path / "bad.json"
     path.write_bytes(b"\xff\xfe")

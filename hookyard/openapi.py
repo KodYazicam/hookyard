@@ -80,6 +80,12 @@ def _parse_document(text: str, file: Path) -> Any:
         return json.loads(text)
     except json.JSONDecodeError as error:
         raise ValueError(f"{file} is not valid JSON: {error.msg} (line {error.lineno})") from error
+    except RecursionError:
+        raise ValueError(f"{file} is nested too deeply to parse") from None
+    except ValueError as error:
+        # json.loads raises a plain ValueError for an integer past the
+        # int-digit limit, which is not a JSONDecodeError.
+        raise ValueError(f"{file} is not valid JSON: {error}") from error
 
 
 def _parse_yaml(text: str, file: Path) -> Any:
@@ -93,6 +99,8 @@ def _parse_yaml(text: str, file: Path) -> Any:
         return yaml.safe_load(text)
     except yaml.YAMLError as error:
         raise ValueError(f"{file} is not valid YAML: {error}") from error
+    except RecursionError:
+        raise ValueError(f"{file} is nested too deeply to parse") from None
 
 
 def operations(doc: dict[str, Any], base_url: str | None = None) -> list[Operation]:
@@ -299,7 +307,9 @@ def _example_body(operation: dict[str, Any], doc: dict[str, Any]) -> tuple[str |
         return None, content_type
     try:
         return json.dumps(value, indent=2), content_type
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, RecursionError):
+        # An example nested past the serializer's limit is not worth a crash;
+        # the operation is still listed without a body.
         return None, content_type
 
 

@@ -44,6 +44,12 @@ class JsonFileStore(MemoryStore):
             raise ValueError(
                 f"cannot load data file {self.path}: JSON is nested too deeply"
             ) from None
+        except ValueError as error:
+            # json.loads raises a plain ValueError for an integer past the
+            # int-digit limit, which is not a JSONDecodeError.
+            raise ValueError(
+                f"cannot load data file {self.path}: invalid JSON ({error})"
+            ) from error
         bins = raw.get("bins") if isinstance(raw, dict) else None
         if not isinstance(bins, dict):
             raise ValueError(
