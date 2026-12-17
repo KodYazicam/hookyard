@@ -108,7 +108,7 @@ Then:
 4. Send a test event. It appears live (WebSocket). Click a row for headers + pretty JSON.
 5. Replay to `http://127.0.0.1:3000/webhook` (localhost / RFC1918 only by default)
 
-Bodies larger than 1 MB are rejected (`413`). Bin ids must match `[A-Za-z0-9._-]{1,64}`.
+Bodies larger than 1 MB are rejected (`413`). Bin ids must match `[A-Za-z0-9._-]{1,64}` and cannot be `.` or `..` (a client removes those dot segments from the URL).
 
 ## Bins and URLs
 

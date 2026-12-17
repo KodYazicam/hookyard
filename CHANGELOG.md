@@ -9,6 +9,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A WebSocket `Origin` carrying an unparsable port (`http://host:99999` or
+  `http://host:notaport`) is rejected like any other mismatched origin
+  instead of raising `ValueError` inside the feed handler and logging a
+  traceback.
+
+- A bin or request id spelled `.` or `..` is refused by archive import,
+  bin creation, and the catch route. Clients remove RFC 3986 dot segments
+  before sending a request, so such an id could be imported but never
+  fetched again at its own URL.
+
+- A `--token` or signature secret that cannot be encoded as UTF-8 (a
+  surrogate from an invalid byte in the environment) is reported at
+  startup with the option name, instead of raising `UnicodeEncodeError` on
+  every request or capture.
+  ([#174](https://github.com/KodYazicam/hookyard/pull/174), closes
+  [#173](https://github.com/KodYazicam/hookyard/issues/173))
+
 - A live-feed broadcast is serialized once for every connected client instead
   of once per client, and a record carrying a lone surrogate no longer drops
   every WebSocket: the frame is ASCII-escaped like every other stored text,

@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Any
 
 from .atomic import write_text_atomic
-from .store import MemoryStore, RequestRecord, record_from_dict
+from .store import DOT_SEGMENT_IDS, MemoryStore, RequestRecord, record_from_dict
 
 ARCHIVE_VERSION = 1
 ARCHIVE_FORMAT = "hookyard-bin"
@@ -44,6 +44,8 @@ def export_payload(
     """Build the JSON payload for one bin without touching the filesystem."""
     if not isinstance(bin_id, str) or not BIN_ID_RE.fullmatch(bin_id):
         raise ArchiveError(f"invalid 'bin' {bin_id!r}; must match [A-Za-z0-9._-]{{1,64}}")
+    if bin_id in DOT_SEGMENT_IDS:
+        raise ArchiveError(f"invalid 'bin' {bin_id!r}; a dot segment is not addressable")
     return {
         "format": ARCHIVE_FORMAT,
         "version": ARCHIVE_VERSION,
@@ -117,6 +119,8 @@ def parse_archive(raw: Any, *, source: str | None = None) -> Archive:
     bin_id = raw["bin"]
     if not isinstance(bin_id, str) or not BIN_ID_RE.fullmatch(bin_id):
         fail(f"invalid 'bin' {bin_id!r}; must match [A-Za-z0-9._-]{{1,64}}")
+    if bin_id in DOT_SEGMENT_IDS:
+        fail(f"invalid 'bin' {bin_id!r}; a dot segment is not addressable")
 
     if "requests" not in raw:
         fail("missing 'requests'")
