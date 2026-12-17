@@ -3,6 +3,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import hmac
+import secrets as random_secrets
 import time
 
 
@@ -85,6 +86,54 @@ def verify_slack(
     return _eq(digest, signature)
 
 
+def _svix_key(secret: str) -> bytes | None:
+    """Decode a Svix signing secret: ``whsec_`` + base64, or the base64 alone."""
+    raw = (secret or "").strip()
+    if raw.startswith("whsec_"):
+        raw = raw[len("whsec_") :]
+    if not raw:
+        return None
+    try:
+        # Secrets are base64; tolerate missing padding but nothing else.
+        return base64.b64decode(raw + "=" * (-len(raw) % 4), validate=True)
+    except (ValueError, TypeError):
+        return None
+
+
+def verify_svix(
+    body: bytes,
+    msg_id: str | None,
+    timestamp: str | None,
+    signature_header: str | None,
+    secret: str,
+    tolerance: int = 300,
+) -> bool:
+    """Verify a Svix / Standard Webhooks signature.
+
+    The signed content is ``{msg_id}.{timestamp}.{body}``; the header holds
+    space-separated ``v1,<base64>`` entries so a rotating endpoint can send
+    more than one valid signature.
+    """
+    if not msg_id or not timestamp or not signature_header or not secret:
+        return False
+    try:
+        ts = int(timestamp)
+    except ValueError:
+        return False
+    if not _fresh(ts, tolerance):
+        return False
+    key = _svix_key(secret)
+    if key is None:
+        return False
+    signed = f"{msg_id}.{timestamp}.".encode() + body
+    expected = base64.b64encode(hmac.new(key, signed, hashlib.sha256).digest()).decode()
+    for entry in signature_header.split():
+        version, _, candidate = entry.partition(",")
+        if version == "v1" and _eq(expected, candidate):
+            return True
+    return False
+
+
 def verify_discord(
     body: bytes,
     signature: str | None,
@@ -120,11 +169,12 @@ def verify_hmac(body: bytes, signature: str | None, secret: str) -> bool:
     return _eq(digest.hex(), sig) or _eq(base64.b64encode(digest).decode(), sig)
 
 
-SIGN_PROVIDERS = {"github", "stripe", "slack", "hmac"}
+SIGN_PROVIDERS = {"github", "stripe", "slack", "svix", "hmac"}
 _MISSING_SECRET = {
     "github": "github secret is not configured; pass --github-secret or HOOKYARD_GITHUB_SECRET",
     "stripe": "stripe secret is not configured; pass --stripe-secret or HOOKYARD_STRIPE_SECRET",
     "slack": "slack secret is not configured; pass --slack-secret or HOOKYARD_SLACK_SECRET",
+    "svix": "svix secret is not configured; pass --svix-secret or HOOKYARD_SVIX_SECRET",
     "hmac": "hmac secret is not configured; pass --hmac-secret or HOOKYARD_HMAC_SECRET",
 }
 
@@ -153,6 +203,23 @@ def sign_slack(body: bytes, secret: str, timestamp: float | None = None) -> dict
     return {"X-Slack-Request-Timestamp": ts, "X-Slack-Signature": digest}
 
 
+def sign_svix(body: bytes, secret: str, timestamp: float | None = None) -> dict[str, str]:
+    if not secret:
+        raise ValueError(_MISSING_SECRET["svix"])
+    key = _svix_key(secret)
+    if key is None:
+        raise ValueError("svix secret must be a whsec_ value (base64)")
+    ts = str(int(timestamp if timestamp is not None else time.time()))
+    msg_id = "msg_" + random_secrets.token_hex(16)
+    signed = f"{msg_id}.{ts}.".encode() + body
+    digest = base64.b64encode(hmac.new(key, signed, hashlib.sha256).digest()).decode()
+    return {
+        "svix-id": msg_id,
+        "svix-timestamp": ts,
+        "svix-signature": f"v1,{digest}",
+    }
+
+
 def sign_hmac(body: bytes, secret: str, header: str = "x-signature") -> dict[str, str]:
     if not secret:
         raise ValueError(_MISSING_SECRET["hmac"])
@@ -173,6 +240,8 @@ def sign_replay(
         return sign_stripe(body, secret)
     if provider == "slack":
         return sign_slack(body, secret)
+    if provider == "svix":
+        return sign_svix(body, secret)
     if provider == "hmac":
         return sign_hmac(body, secret, hmac_header)
     raise ValueError(f"unsupported sign provider {provider!r}")
@@ -203,6 +272,14 @@ def inspect_headers(
             lower.get("x-signature-ed25519"),
             lower.get("x-signature-timestamp"),
             secrets["discord"],
+        )
+    if "svix" in secrets:
+        result["svix"] = verify_svix(
+            body,
+            lower.get("svix-id") or lower.get("webhook-id"),
+            lower.get("svix-timestamp") or lower.get("webhook-timestamp"),
+            lower.get("svix-signature") or lower.get("webhook-signature"),
+            secrets["svix"],
         )
     if "hmac" in secrets:
         result["hmac"] = verify_hmac(body, lower.get(hmac_header.lower()), secrets["hmac"])

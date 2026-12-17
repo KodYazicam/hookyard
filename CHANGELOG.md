@@ -5,6 +5,16 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- Svix / Standard Webhooks signatures are verified and can be re-signed on
+  replay: `--svix-secret` (or `HOOKYARD_SVIX_SECRET`) checks `Svix-Id`,
+  `Svix-Timestamp`, and `Svix-Signature` (the `Webhook-*` aliases work too),
+  and a replay preset with `"sign": "svix"` sends fresh headers.
+  ([#149](https://github.com/KodYazicam/hookyard/issues/149))
+
 ## [1.6.0] - 2026-12-17
 
 A feature and security release for the inspector. A bin can now be removed

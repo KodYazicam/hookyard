@@ -42,6 +42,7 @@ from hookyard.signatures import (
     verify_hmac,
     verify_slack,
     verify_stripe,
+    verify_svix,
 )
 from hookyard.store import MemoryStore, new_record, record_from_dict
 
@@ -74,6 +75,48 @@ def test_slack_signature() -> None:
     sig = "v0=" + hmac.new(secret.encode(), basestring, hashlib.sha256).hexdigest()
     assert verify_slack(body, ts, sig, secret)
     assert not verify_slack(body, ts, "v0=nope", secret)
+
+
+def _svix_signature(body: bytes, msg_id: str, timestamp: str, secret: str) -> str:
+    key = base64.b64decode(secret.split("_", 1)[1])
+    signed = f"{msg_id}.{timestamp}.".encode() + body
+    return "v1," + base64.b64encode(hmac.new(key, signed, hashlib.sha256).digest()).decode()
+
+
+def test_svix_signature() -> None:
+    body = b'{"test": 2432232314}'
+    secret = "whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw"
+    msg_id = "msg_p5jXN8AQM9LWM0D4loKWxJek"
+    ts = str(int(time.time()))
+    sig = _svix_signature(body, msg_id, ts, secret)
+
+    assert verify_svix(body, msg_id, ts, sig, secret)
+    # A rotating endpoint can send several space-delimited signatures.
+    assert verify_svix(body, msg_id, ts, f"v2,nope {sig}", secret)
+    assert not verify_svix(body, msg_id, ts, "v1,nope", secret)
+    assert not verify_svix(body, "other-id", ts, sig, secret)
+    assert not verify_svix(body, msg_id, str(int(ts) - 10_000), sig, secret)
+    assert not verify_svix(
+        body,
+        msg_id,
+        ts,
+        sig,
+        "whsec_" + base64.b64encode(b"other").decode(),
+    )
+    assert not verify_svix(body, msg_id, "not-a-number", sig, secret)
+    assert not verify_svix(body, None, ts, sig, secret)
+
+
+def test_svix_accepts_standard_webhooks_header_aliases() -> None:
+    body = b"{}"
+    secret = "whsec_c2VjcmV0"
+    msg_id = "msg_1"
+    ts = str(int(time.time()))
+    sig = _svix_signature(body, msg_id, ts, secret)
+    headers = {"webhook-id": msg_id, "webhook-timestamp": ts, "webhook-signature": sig}
+    assert inspect_headers(body, headers, {"svix": secret}) == {"svix": True}
+    headers["webhook-signature"] = "v1,bad"
+    assert inspect_headers(body, headers, {"svix": secret}) == {"svix": False}
 
 
 def test_discord_without_nacl() -> None:
@@ -111,6 +154,14 @@ def test_non_ascii_signature_headers_are_invalid_not_fatal() -> None:
                 "x-slack-signature": "v0=" + "é" * 64,
             },
         ),
+        (
+            "svix",
+            {
+                "svix-id": "msg_1",
+                "svix-timestamp": timestamp,
+                "svix-signature": "v1," + "é" * 44,
+            },
+        ),
     ]
     for provider, headers in cases:
         assert inspect_headers(body, headers, {provider: "secret"}) == {provider: False}
@@ -126,6 +177,7 @@ def test_out_of_float_range_timestamps_are_invalid_not_fatal() -> None:
     timestamp = "9" * 400
     assert verify_stripe(body, f"t={timestamp},v1=abc", "whsec") is False
     assert verify_slack(body, timestamp, "v0=abc", "slack") is False
+    assert verify_svix(body, "msg", timestamp, "v1,abc", "whsec") is False
     # A negative timestamp is just as far outside the float range.
     assert verify_stripe(body, f"t=-{timestamp},v1=abc", "whsec") is False
     assert verify_slack(body, f"-{timestamp}", "v0=abc", "slack") is False

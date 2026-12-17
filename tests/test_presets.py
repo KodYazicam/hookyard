@@ -17,10 +17,12 @@ from hookyard.signatures import (
     sign_replay,
     sign_slack,
     sign_stripe,
+    sign_svix,
     verify_github,
     verify_hmac,
     verify_slack,
     verify_stripe,
+    verify_svix,
 )
 
 
@@ -41,12 +43,21 @@ def test_sign_helpers_round_trip() -> None:
         "slack-secret",
     )
 
+    svix = sign_svix(body, "whsec_c2VjcmV0")
+    assert verify_svix(
+        body,
+        svix["svix-id"],
+        svix["svix-timestamp"],
+        svix["svix-signature"],
+        "whsec_c2VjcmV0",
+    )
+
     generic = sign_hmac(body, "shared", "x-shopify-hmac-sha256")
     assert verify_hmac(body, generic["x-shopify-hmac-sha256"], "shared")
 
 
 def test_sign_helpers_reject_missing_secrets() -> None:
-    for provider in ("github", "stripe", "slack", "hmac"):
+    for provider in ("github", "stripe", "slack", "svix", "hmac"):
         with pytest.raises(ValueError, match="not configured"):
             sign_replay(provider, b"{}", "")
     with pytest.raises(ValueError, match="unsupported sign provider"):
@@ -210,6 +221,7 @@ def test_signed_preset_replaces_captured_signature() -> None:
     [
         ("github", "gh-local", "x-signature"),
         ("slack", "slack-local", "x-signature"),
+        ("svix", "whsec_c3ZpeC1sb2NhbA==", "x-signature"),
         ("hmac", "shared-local", "x-shopify-hmac-sha256"),
     ],
 )
@@ -240,6 +252,9 @@ def test_signed_preset_servers_accept_every_provider(
                 "x-hub-signature-256": "sha256=dead",
                 "x-slack-request-timestamp": "1",
                 "x-slack-signature": "v0=dead",
+                "svix-id": "msg_dead",
+                "svix-timestamp": "1",
+                "svix-signature": "v1,dead",
                 hmac_header: "dead",
             },
         ).json()
@@ -264,6 +279,15 @@ def test_signed_preset_servers_accept_every_provider(
                 secret,
             )
             assert lower["x-slack-signature"] != "v0=dead"
+        elif provider == "svix":
+            assert verify_svix(
+                body,
+                lower["svix-id"],
+                lower["svix-timestamp"],
+                lower["svix-signature"],
+                secret,
+            )
+            assert lower["svix-signature"] != "v1,dead"
         else:
             assert verify_hmac(body, lower[hmac_header], secret)
             assert lower[hmac_header] != "dead"
