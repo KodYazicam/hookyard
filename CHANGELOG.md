@@ -5,17 +5,7 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [1.7.1] - 2026-12-17
-
-A correctness patch for the live feed and the HTTP API. A broadcast is now
-serialized once for every connected client instead of once per client, origin
-checks accept the same origin with or without a default port, a non-text
-client frame is ignored instead of breaking the feed, large API reads run off
-the event loop so a full bin cannot stall captures or `/health`, and
-`hookyard tail` stops reprinting requests that are still inside the newest-N
-window.
-
-Related: [#166 - fix: stop reprinting requests that leave the tail window](https://github.com/KodYazicam/hookyard/pull/166), [#168 - fix: keep large API reads off the event loop](https://github.com/KodYazicam/hookyard/pull/168), [#170 - fix: match origins by host and port and ignore non-text feed frames](https://github.com/KodYazicam/hookyard/pull/170), [#172 - fix: serialize a live-feed broadcast once for all clients](https://github.com/KodYazicam/hookyard/pull/172).
+## [Unreleased]
 
 ### Fixed
 
@@ -35,6 +25,20 @@ Related: [#166 - fix: stop reprinting requests that leave the tail window](https
   every request or capture.
   ([#174](https://github.com/KodYazicam/hookyard/pull/174), closes
   [#173](https://github.com/KodYazicam/hookyard/issues/173))
+
+## [1.7.1] - 2026-12-17
+
+A correctness patch for the live feed and the HTTP API. A broadcast is now
+serialized once for every connected client instead of once per client, origin
+checks accept the same origin with or without a default port, a non-text
+client frame is ignored instead of breaking the feed, large API reads run off
+the event loop so a full bin cannot stall captures or `/health`, and
+`hookyard tail` stops reprinting requests that are still inside the newest-N
+window.
+
+Related: [#166 - fix: stop reprinting requests that leave the tail window](https://github.com/KodYazicam/hookyard/pull/166), [#168 - fix: keep large API reads off the event loop](https://github.com/KodYazicam/hookyard/pull/168), [#170 - fix: match origins by host and port and ignore non-text feed frames](https://github.com/KodYazicam/hookyard/pull/170), [#172 - fix: serialize a live-feed broadcast once for all clients](https://github.com/KodYazicam/hookyard/pull/172).
+
+### Fixed
 
 - A live-feed broadcast is serialized once for every connected client instead
   of once per client, and a record carrying a lone surrogate no longer drops
