@@ -383,6 +383,11 @@ def replay(
         # are not wrapped in URLError by urllib.
         logger.warning("replay failed for %s: %s", hostname, error)
         return {"ok": False, "status": 0, "headers": {}, "body": "replay failed"}
+    except OverflowError:
+        # A finite timeout past the platform's time_t range: settimeout()
+        # raises before any connection is made.
+        logger.warning("replay timeout is too large for %s", hostname)
+        return {"ok": False, "status": 0, "headers": {}, "body": "timeout is too large"}
 
 
 def pretty_json(text: str) -> str:
