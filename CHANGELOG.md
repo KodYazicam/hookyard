@@ -5,14 +5,31 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [1.6.0] - 2026-12-17
+
+A feature and security release for the inspector. A bin can now be removed
+entirely - together with its pin - from the API, the UI, MCP, and the CLI;
+request search also matches the query string; API mutations no longer rewrite
+and fsync the data file on the event loop; the uvicorn access log redacts the
+`--token` query value; a crafted HTTP method stays one argument in the
+generated cURL command; `hookyard tail` escapes terminal control characters;
+and the UI stops reconnecting to a live feed the server rejected.
+
+Related: [#136 - fix: keep API mutations off the event loop](https://github.com/KodYazicam/hookyard/pull/136), [#138 - feat: remove a bin and its pin entirely](https://github.com/KodYazicam/hookyard/pull/138), [#140 - fix: redact the token from the access log](https://github.com/KodYazicam/hookyard/pull/140), [#142 - fix: keep a crafted method inside the curl command](https://github.com/KodYazicam/hookyard/pull/142), [#144 - fix: escape terminal controls in tail output](https://github.com/KodYazicam/hookyard/pull/144), [#146 - fix: stop reconnecting to a rejected live feed](https://github.com/KodYazicam/hookyard/pull/146), [#148 - feat: include the query string in request search](https://github.com/KodYazicam/hookyard/pull/148).
 
 ### Added
 
+- Bins can be removed entirely, not just cleared:
+  `DELETE /api/bins/{id}?purge=true`, the UI **Remove** button, MCP
+  `purge_bin`, and `hookyard purge <bin>` delete the bin and its pin while
+  plain `DELETE` keeps the documented clear behaviour.
+  ([#138](https://github.com/KodYazicam/hookyard/pull/138), closes
+  [#137](https://github.com/KodYazicam/hookyard/issues/137))
 - The `q` search filter also matches the request query string, so a value
   that only appears in `?order_id=123` can be found from the UI, the HTTP API,
   and MCP `list_requests`.
-  ([#147](https://github.com/KodYazicam/hookyard/issues/147))
+  ([#148](https://github.com/KodYazicam/hookyard/pull/148), closes
+  [#147](https://github.com/KodYazicam/hookyard/issues/147))
 
 ### Fixed
 
@@ -21,32 +38,35 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (not 1008), so the page retried forever and never said why. It now probes
   the API once on an abnormal close and shows `feed rejected (check token)`
   after a 401; a real outage still reconnects with backoff.
-  ([#145](https://github.com/KodYazicam/hookyard/issues/145))
-
+  ([#146](https://github.com/KodYazicam/hookyard/pull/146), closes
+  [#145](https://github.com/KodYazicam/hookyard/issues/145))
 - `hookyard tail` escapes terminal control characters in captured values
   (`\x1b`, `\r`, `\x07`, C1 controls) instead of writing them to the terminal,
   so a webhook sender cannot recolor, overwrite, or hide the operator's
   output. Newline and tab are kept, ordinary Unicode is unchanged, and
   `--json` output is untouched.
-  ([#143](https://github.com/KodYazicam/hookyard/issues/143))
-
+  ([#144](https://github.com/KodYazicam/hookyard/pull/144), closes
+  [#143](https://github.com/KodYazicam/hookyard/issues/143))
 - The generated cURL command quotes the captured HTTP method. A record with a
   crafted method (from an imported archive, a hand-edited data file, or the
   library API) is no longer turned into shell syntax when the command is
   pasted. Archives also reject a method that is not an HTTP token.
-  ([#141](https://github.com/KodYazicam/hookyard/issues/141))
-
+  ([#142](https://github.com/KodYazicam/hookyard/pull/142), closes
+  [#141](https://github.com/KodYazicam/hookyard/issues/141))
 - The uvicorn access log redacts `?token=` values (`token=[redacted]`), so the
   `--token` secret no longer appears in the terminal, a log file, or container
   logs when the UI or API is opened with a token query string.
-  ([#139](https://github.com/KodYazicam/hookyard/issues/139))
-
+  ([#140](https://github.com/KodYazicam/hookyard/pull/140), closes
+  [#139](https://github.com/KodYazicam/hookyard/issues/139))
 - API mutations other than captures no longer rewrite and fsync the data file
   on the event loop. Creating a bin, importing an archive, pinning or
   unpinning, clearing, and deleting a request now run the blocking store call
   in the threadpool, like `store.add` already did, so a large data file cannot
   stall captures, `/health`, or the live feed.
-  ([#135](https://github.com/KodYazicam/hookyard/issues/135))
+  ([#136](https://github.com/KodYazicam/hookyard/pull/136), closes
+  [#135](https://github.com/KodYazicam/hookyard/issues/135))
+
+**Full changelog:** [v1.5.1...v1.6.0](https://github.com/KodYazicam/hookyard/compare/v1.5.1...v1.6.0)
 
 ## [1.5.1] - 2026-12-16
 
@@ -60,14 +80,6 @@ version reported by `hookyard --version`, `kodyaz --version`, and the MCP
 server matches the release.
 
 Related: [#124 - fix: keep oversized signature timestamps from crashing capture](https://github.com/KodYazicam/hookyard/pull/124), [#126 - test: run the HTTPS replay connect test on Python 3.10](https://github.com/KodYazicam/hookyard/pull/126), [#128 - fix: keep the token on its origin in the MCP and tail clients](https://github.com/KodYazicam/hookyard/pull/128), [#130 - fix: keep __version__ in sync with the released version](https://github.com/KodYazicam/hookyard/pull/130), [#132 - fix: keep replay credentials on their origin](https://github.com/KodYazicam/hookyard/pull/132), [#134 - fix: reject cross-origin live feed connections](https://github.com/KodYazicam/hookyard/pull/134).
-
-### Added
-
-- Bins can be removed entirely, not just cleared:
-  `DELETE /api/bins/{id}?purge=true`, the UI **Remove** button, MCP
-  `purge_bin`, and `hookyard purge <bin>` delete the bin and its pin while
-  plain `DELETE` keeps the documented clear behaviour.
-  ([#137](https://github.com/KodYazicam/hookyard/issues/137))
 
 ### Fixed
 
