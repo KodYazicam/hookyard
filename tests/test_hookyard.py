@@ -1248,6 +1248,27 @@ def test_json_file_store(tmp_path) -> None:
     assert JsonFileStore(path).list("demo") == []
 
 
+def test_data_file_load_keeps_records_above_the_current_limit(tmp_path) -> None:
+    path = tmp_path / "store.json"
+    writer = JsonFileStore(path, limit=20)
+    for i in range(12):
+        writer.add(new_record("keep", "POST", f"/{i}", "", {}, "{}", "127.0.0.1"))
+
+    smaller = JsonFileStore(path, limit=5)
+    assert len(smaller.list("keep", limit=100)) == 12
+    smaller.pin("keep")  # a save must not truncate what was loaded
+    assert len(JsonFileStore(path, limit=5).list("keep", limit=100)) == 12
+
+
+def test_data_file_rejects_a_bin_that_is_not_a_list(tmp_path) -> None:
+    path = tmp_path / "store.json"
+    original = '{"bins": {"demo": null, "ok": []}}'
+    path.write_text(original, encoding="utf-8")
+    with pytest.raises(ValueError, match="must be a list"):
+        JsonFileStore(path)
+    assert path.read_text(encoding="utf-8") == original
+
+
 def test_json_store_reads_do_not_wait_for_a_slow_write(tmp_path, monkeypatch) -> None:
     from hookyard import persist
 

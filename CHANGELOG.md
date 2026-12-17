@@ -17,6 +17,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Opening a data file no longer truncates every bin to the store's current
+  per-bin limit; the next save used to persist that loss. A bin whose value
+  is not a list is now reported instead of being silently erased.
+  ([#161](https://github.com/KodYazicam/hookyard/issues/161))
+
 - An OpenAPI 3.1 `type` union (`["string", "null"]`) no longer crashes
   startup: the first non-`null` member is used for the example. A
   path-parameter example containing a lone surrogate is percent-encoded with
