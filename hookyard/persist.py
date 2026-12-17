@@ -68,13 +68,21 @@ class JsonFileStore(MemoryStore):
             for bin_id, records in bins.items():
                 bucket: list[RequestRecord] = []
                 if not isinstance(records, list):
-                    continue
+                    # Refusing beats loading the bin as empty and then
+                    # erasing it from the file on the next save.
+                    raise ValueError(
+                        f"cannot load data file {self.path}: "
+                        f"bin {bin_id!r} must be a list of requests"
+                    )
                 for item in records:
                     try:
                         bucket.append(record_from_dict(str(bin_id), item))
                     except (KeyError, TypeError, ValueError):
                         continue
-                loaded[str(bin_id)] = bucket[: self.limit]
+                # Never truncate here: a helper that opens the file with the
+                # default limit must not silently drop records the file still
+                # holds. The cap is applied when a capture is added.
+                loaded[str(bin_id)] = bucket
             self._bins = loaded
             # A pin for a bin that no longer exists protects nothing; drop it
             # instead of resurrecting it if the same name is created later.
