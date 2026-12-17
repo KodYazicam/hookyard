@@ -5,7 +5,16 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [1.7.2] - 2026-12-17
+
+A robustness patch for small and hostile input. A WebSocket `Origin` with an
+unparsable port is rejected like any other mismatch instead of raising inside
+the feed handler, dot-segment ids (`.` / `..`) are refused everywhere an id
+enters or leaves, and a token or signature secret that cannot be encoded as
+UTF-8 is reported at startup with the option name instead of failing on every
+request.
+
+Related: [#174 - fix: reject dot-segment ids and unencodable config text](https://github.com/KodYazicam/hookyard/pull/174).
 
 ### Fixed
 
@@ -13,11 +22,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `http://host:notaport`) is rejected like any other mismatched origin
   instead of raising `ValueError` inside the feed handler and logging a
   traceback.
+  ([#174](https://github.com/KodYazicam/hookyard/pull/174))
 
 - A bin or request id spelled `.` or `..` is refused by archive import,
   bin creation, and the catch route. Clients remove RFC 3986 dot segments
   before sending a request, so such an id could be imported but never
   fetched again at its own URL.
+  ([#174](https://github.com/KodYazicam/hookyard/pull/174))
 
 - A `--token` or signature secret that cannot be encoded as UTF-8 (a
   surrogate from an invalid byte in the environment) is reported at
@@ -25,6 +36,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   every request or capture.
   ([#174](https://github.com/KodYazicam/hookyard/pull/174), closes
   [#173](https://github.com/KodYazicam/hookyard/issues/173))
+
+**Full changelog:** [v1.7.1...v1.7.2](https://github.com/KodYazicam/hookyard/compare/v1.7.1...v1.7.2)
 
 ## [1.7.1] - 2026-12-17
 
