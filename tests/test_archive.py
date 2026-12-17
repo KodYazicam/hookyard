@@ -65,6 +65,12 @@ def test_export_payload_has_version_and_records() -> None:
     assert payload["requests"] == [records[0].to_dict()]
 
 
+def test_export_payload_rejects_a_dot_segment_bin() -> None:
+    # The archive could never be imported again: clients normalize the path.
+    with pytest.raises(archive.ArchiveError, match="dot segment"):
+        archive.export_payload("..", [])
+
+
 def test_export_import_round_trip(tmp_path) -> None:
     source_path = tmp_path / "source.json"
     source = _seed(source_path)
@@ -148,6 +154,23 @@ def test_write_archive_reports_unwritable_path(tmp_path) -> None:
             },
             "reserved by the API",
         ),
+        (
+            {
+                "version": 1,
+                "bin": "demo",
+                "requests": [dict(_record("demo").to_dict(), id="..")],
+            },
+            "dot segment",
+        ),
+        (
+            {
+                "version": 1,
+                "bin": "demo",
+                "requests": [dict(_record("demo").to_dict(), id=".")],
+            },
+            "dot segment",
+        ),
+        ({"version": 1, "bin": "..", "requests": []}, "dot segment"),
         (
             {
                 "version": 1,

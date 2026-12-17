@@ -28,7 +28,7 @@ from .presets import ReplayPreset
 from .replay import pretty_json, replay
 from .share import render_share
 from .signatures import inspect_headers, sign_replay
-from .store import MemoryStore, new_record
+from .store import DOT_SEGMENT_IDS, MemoryStore, new_record
 
 STATIC = Path(__file__).parent / "static"
 TEMPLATES = Path(__file__).parent / "templates"
@@ -148,6 +148,9 @@ def _origin_allowed(origin: str | None, host: str) -> bool:
         return True
     try:
         parts = urlparse(origin)
+        # .port validates the number: an out-of-range or non-numeric port
+        # raises ValueError instead of returning None.
+        origin_port = parts.port
     except ValueError:
         return False
     if parts.scheme not in {"http", "https"} or not parts.netloc:
@@ -166,8 +169,9 @@ def _origin_allowed(origin: str | None, host: str) -> bool:
     if parts.hostname.lower() != expected_host.lower():
         return False
     default_port = 443 if parts.scheme == "https" else 80
-    origin_port = parts.port or default_port
-    return origin_port == (expected_port if expected_port is not None else default_port)
+    return (origin_port or default_port) == (
+        expected_port if expected_port is not None else default_port
+    )
 
 
 def _token_ok(request: Request, token: str | None) -> bool:
@@ -265,6 +269,10 @@ def create_app(
             return SafeJSONResponse(
                 {"error": "id must match [A-Za-z0-9._-]{1,64}"}, status_code=400
             )
+        if bin_id in DOT_SEGMENT_IDS:
+            # A client removes the dot segment from the URL before sending it,
+            # so the bin could never be listed or opened again.
+            return SafeJSONResponse({"error": "id must not be a dot segment"}, status_code=400)
         return SafeJSONResponse({"id": await run_in_threadpool(store.create_bin, bin_id)})
 
     @app.post("/api/bins/import")
@@ -627,7 +635,7 @@ def create_app(
         methods=["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"],
     )
     async def catch(bin_id: str, request: Request) -> Response:
-        if not BIN_ID_RE.fullmatch(bin_id):
+        if not BIN_ID_RE.fullmatch(bin_id) or bin_id in DOT_SEGMENT_IDS:
             return SafeJSONResponse({"error": "invalid bin id"}, status_code=400)
         # Read the path from the matched route. Declaring it in the signature
         # would bind a ?path= query parameter on the shorter /b/{bin_id} route.

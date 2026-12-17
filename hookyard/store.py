@@ -41,6 +41,10 @@ METHOD_TOKEN_RE = re.compile(r"^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$")
 # reserved: otherwise a record could never be fetched by its id.
 REQUEST_ID_RE = re.compile(r"^[A-Za-z0-9._~-]{1,128}$")
 RESERVED_REQUEST_IDS = frozenset({"diff", "export", "pin", "share"})
+# RFC 3986 dot segments are removed from a URL by every client before the
+# request is sent, so an id (or bin) spelled "." or ".." could never be
+# fetched at its own path again.
+DOT_SEGMENT_IDS = frozenset({".", ".."})
 
 
 def _validate_max_bins(value: int | None) -> int | None:
@@ -390,6 +394,8 @@ def record_from_dict(bin_id: str, item: Any, *, strict: bool = False) -> Request
             raise ValueError("'id' must be a URL-safe token ([A-Za-z0-9._~-], at most 128)")
         if ident in RESERVED_REQUEST_IDS:
             raise ValueError(f"'id' {ident!r} is reserved by the API")
+        if ident in DOT_SEGMENT_IDS:
+            raise ValueError("'id' must not be a dot segment ('.' or '..')")
 
     method = item.get("method", "POST")
     if not isinstance(method, str) or not method.strip():

@@ -511,6 +511,30 @@ def _purge_command(argv: list[str]) -> int:
     return 0
 
 
+def _unencodable_option(args: argparse.Namespace) -> str | None:
+    """Return the first option value that cannot be encoded as UTF-8.
+
+    A token or secret read from a file or a bad-locale environment may carry
+    surrogates: Python decodes invalid bytes with ``surrogateescape``. Every
+    comparison encodes the value as UTF-8, so rejecting it once at startup
+    beats raising ``UnicodeEncodeError`` on every request or capture.
+    """
+    for flag, value in (
+        ("--token", args.token),
+        ("--github-secret", args.github_secret),
+        ("--stripe-secret", args.stripe_secret),
+        ("--slack-secret", args.slack_secret),
+        ("--discord-public-key", args.discord_public_key),
+        ("--svix-secret", args.svix_secret),
+        ("--hmac-secret", args.hmac_secret),
+    ):
+        try:
+            value.encode("utf-8")
+        except UnicodeEncodeError:
+            return flag
+    return None
+
+
 def main(argv: list[str] | None = None) -> int:
     raw = list(sys.argv[1:] if argv is None else argv)
     if raw and raw[0] == "mcp":
@@ -549,6 +573,10 @@ def main(argv: list[str] | None = None) -> int:
             f"error: --hmac-header must be an HTTP header name (got {args.hmac_header!r})",
             file=sys.stderr,
         )
+        return 2
+    bad_option = _unencodable_option(args)
+    if bad_option is not None:
+        print(f"error: {bad_option} must be UTF-8 text", file=sys.stderr)
         return 2
 
     try:

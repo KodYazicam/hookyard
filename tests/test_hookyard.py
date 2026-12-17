@@ -1092,6 +1092,10 @@ def test_ordinary_tokens_are_remembered_in_a_cookie() -> None:
         ("http://127.0.0.1:3000", "127.0.0.1", False),
         ("http://127.0.0.1", "127.0.0.1:3000", False),
         ("http://127.0.0.1:4242", "127.0.0.1:notaport", False),
+        # An unparsable port in the Origin is rejected, not raised.
+        ("http://127.0.0.1:notaport", "127.0.0.1:4242", False),
+        ("http://127.0.0.1:99999", "127.0.0.1:4242", False),
+        ("http://127.0.0.1:-1", "127.0.0.1:4242", False),
     ],
 )
 def test_origin_allowed(origin: str | None, host: str, expected: bool) -> None:
@@ -1100,7 +1104,12 @@ def test_origin_allowed(origin: str | None, host: str, expected: bool) -> None:
 
 def test_websocket_rejects_a_cross_origin_browser() -> None:
     client = TestClient(create_app())
-    for origin in ("http://evil.example", "null", "http://testserver:1"):
+    for origin in (
+        "http://evil.example",
+        "null",
+        "http://testserver:1",
+        "http://testserver:99999",
+    ):
         with (
             pytest.raises(WebSocketDisconnect),
             client.websocket_connect("/ws", headers={"origin": origin}),
@@ -1648,6 +1657,31 @@ def test_cli_rejects_an_invalid_hmac_header(value, monkeypatch, capsys) -> None:
     assert "--hmac-header" in capsys.readouterr().err
 
 
+@pytest.mark.parametrize(
+    "argv, env, flag",
+    [
+        (["--token", "\udcff"], None, "--token"),
+        ([], ("HOOKYARD_TOKEN", "\udcff"), "--token"),
+        (["--github-secret", "\udcff"], None, "--github-secret"),
+        (["--svix-secret", "\udcff"], None, "--svix-secret"),
+    ],
+)
+def test_cli_rejects_config_text_that_is_not_utf8(argv, env, flag, monkeypatch, capsys) -> None:
+    # os.environ decodes invalid bytes with surrogateescape, so a token read
+    # from a file can carry a lone surrogate. Every comparison encodes it as
+    # UTF-8: fail once at startup instead of raising on every request.
+    def must_not_start(*args, **kwargs):
+        raise AssertionError("uvicorn must not start with unencodable config text")
+
+    monkeypatch.setattr("uvicorn.run", must_not_start)
+    if env is not None:
+        monkeypatch.setenv(*env)
+    assert cli_main(argv) == 2
+    err = capsys.readouterr().err
+    assert "UTF-8" in err
+    assert flag in err
+
+
 def test_search_does_not_hold_the_store_lock(monkeypatch) -> None:
     import hookyard.store as store_module
 
@@ -1731,6 +1765,12 @@ def test_bin_id_validation_requires_the_whole_string() -> None:
     assert client.post("/api/bins", json={"id": "a" * 65}).status_code == 400
     assert client.post("/api/bins", json={"id": ""}).status_code == 400
     assert client.post("/api/bins", json={"id": "demo.1-_x"}).status_code == 200
+    # A client removes RFC 3986 dot segments before sending the request, so a
+    # bin named "." or ".." could never be addressed again.
+    assert client.post("/api/bins", json={"id": ".."}).status_code == 400
+    assert client.post("/api/bins", json={"id": "."}).status_code == 400
+    assert client.post("/b/%2E%2E", content=b"x").status_code == 400
+    assert client.post("/b/%2E", content=b"x").status_code == 400
 
 
 def test_replay_rejects_a_malformed_target_url() -> None:
