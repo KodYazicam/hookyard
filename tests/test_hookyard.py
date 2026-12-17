@@ -12,6 +12,7 @@ import ipaddress
 import json
 import socket
 import ssl
+import sys
 import threading
 import time
 import urllib.error
@@ -125,6 +126,63 @@ def test_svix_accepts_standard_webhooks_header_aliases() -> None:
 
 def test_discord_without_nacl() -> None:
     assert verify_discord(b"{}", "ab", "1", "00") is False
+
+
+def test_discord_verification_reports_false_when_nacl_is_missing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # None in sys.modules makes the import fail even where PyNaCl is installed.
+    monkeypatch.setitem(sys.modules, "nacl.exceptions", None)
+    monkeypatch.setitem(sys.modules, "nacl.signing", None)
+    assert verify_discord(b"{}", "ab", "1", "00") is False
+
+
+def _discord_signed_ping() -> tuple[bytes, dict[str, str], str]:
+    """Return a PING body, its signed headers, and the matching public key."""
+    pytest.importorskip("nacl.signing")
+    from nacl.encoding import HexEncoder
+    from nacl.signing import SigningKey
+
+    signing = SigningKey.generate()
+    public_key = signing.verify_key.encode(encoder=HexEncoder).decode()
+    body = b'{"type":1}'
+    timestamp = str(int(time.time()))
+    signature = signing.sign(timestamp.encode() + body).signature.hex()
+    headers = {
+        "content-type": "application/json",
+        "x-signature-ed25519": signature,
+        "x-signature-timestamp": timestamp,
+    }
+    return body, headers, public_key
+
+
+def test_discord_verifies_a_real_ed25519_signature() -> None:
+    body, headers, public_key = _discord_signed_ping()
+    signature = headers["x-signature-ed25519"]
+    timestamp = headers["x-signature-timestamp"]
+
+    assert verify_discord(body, signature, timestamp, public_key) is True
+    assert inspect_headers(body, headers, {"discord": public_key}) == {"discord": True}
+    # A wrong key, a modified body, or a missing timestamp is invalid.
+    assert verify_discord(body, signature, timestamp, "00" * 32) is False
+    assert verify_discord(body + b" ", signature, timestamp, public_key) is False
+    assert verify_discord(body, signature, None, public_key) is False
+
+
+def test_discord_ping_acknowledges_a_signed_request() -> None:
+    body, headers, public_key = _discord_signed_ping()
+    client = TestClient(create_app(secrets={"discord": public_key}))
+
+    res = client.post("/b/demo", content=body, headers=headers)
+    assert res.status_code == 200
+    assert res.json() == {"type": 1}
+    stored = client.get("/api/bins/demo").json()["requests"]
+    assert stored[0]["signatures"] == {"discord": True}
+
+    headers["x-signature-ed25519"] = "00" * 64
+    res = client.post("/b/demo", content=body, headers=headers)
+    assert res.status_code == 401
+    assert res.json() == {"error": "invalid discord signature"}
 
 
 def test_hmac_signature_hex_and_base64() -> None:
