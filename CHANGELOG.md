@@ -5,6 +5,16 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- The startup banner brackets an IPv6 `--host` (`http://[::1]:4242`), so the
+  printed UI and catch URLs are valid for a browser or curl instead of the
+  unparsable `http://::1:4242`.
+  ([#178](https://github.com/KodYazicam/hookyard/pull/178), closes
+  [#175](https://github.com/KodYazicam/hookyard/issues/175))
+
 ## [1.7.2] - 2026-12-17
 
 A robustness patch for small and hostile input. A WebSocket `Origin` with an

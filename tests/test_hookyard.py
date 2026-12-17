@@ -1719,6 +1719,30 @@ def test_cli_forwards_a_valid_port(monkeypatch) -> None:
     assert calls["port"] == 65535
 
 
+def test_cli_brackets_an_ipv6_host_in_the_banner(monkeypatch, capsys) -> None:
+    monkeypatch.setattr("hookyard.app.create_app", lambda **kwargs: object())
+    monkeypatch.setattr("uvicorn.run", lambda app, **kwargs: None)
+
+    assert cli_main(["--host", "::1", "--port", "4242"]) == 0
+
+    out = capsys.readouterr().out
+    # An IPv6 literal is bracketed inside a URL authority (RFC 3986).
+    assert "http://[::1]:4242\n" in out
+    assert "http://[::1]:4242/b/demo\n" in out
+    assert "http://::1:4242" not in out
+
+
+def test_cli_leaves_a_non_ipv6_host_unbracketed(monkeypatch, capsys) -> None:
+    monkeypatch.setattr("hookyard.app.create_app", lambda **kwargs: object())
+    monkeypatch.setattr("uvicorn.run", lambda app, **kwargs: None)
+
+    assert cli_main(["--host", "127.0.0.1", "--port", "4242"]) == 0
+
+    out = capsys.readouterr().out
+    assert "http://127.0.0.1:4242\n" in out
+    assert "http://[127.0.0.1]:4242" not in out
+
+
 def test_hub_broadcast_survives_a_client_disconnecting_mid_send() -> None:
     async def scenario() -> list[str]:
         hub = Hub()
