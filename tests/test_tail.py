@@ -235,6 +235,30 @@ def test_format_request_includes_the_body_and_tolerates_surrogates() -> None:
     assert "\ud800" not in line
 
 
+def test_format_request_escapes_terminal_control_characters() -> None:
+    row = {
+        "id": "a\x1b[31m",
+        "method": "P\x07OST",
+        "path": "/hook\x1b[2J",
+        "query": "x=1\r",
+        "created_at": 1,
+        "body": "line one\nline\ttwo\r\x9b\x07",
+    }
+    line = tail.format_request(row, include_body=True)
+    for raw in ("\x1b", "\x07", "\r", "\x9b"):
+        assert raw not in line
+    assert "\\x1b[2J" in line
+    assert "P\\x07OST" in line
+    # Newline and tab stay readable; the rest of the body is escaped.
+    assert "line one\nline\ttwo" in line
+    assert "\\x0d\\x9b\\x07" in line
+
+
+def test_format_request_keeps_ordinary_unicode() -> None:
+    row = {"id": "a", "method": "POST", "path": "/şifre/👍", "created_at": 1}
+    assert "/şifre/👍" in tail.format_request(row, include_body=False)
+
+
 def test_cli_tail_dispatches(monkeypatch: pytest.MonkeyPatch) -> None:
     calls: dict = {}
 
