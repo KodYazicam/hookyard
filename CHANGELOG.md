@@ -22,6 +22,13 @@ Related: [#178 - fix: bracket an IPv6 host in the startup banner](https://github
   ([#180](https://github.com/KodYazicam/hookyard/pull/180), closes
   [#177](https://github.com/KodYazicam/hookyard/issues/177))
 
+- `hookyard diff <bin> <left> <right>` compares two stored requests from the
+  terminal: changed scalar fields, header additions/removals/changes, and a
+  unified body diff, or the API document with `--json`. Ids may be
+  `latest`/`oldest` (an exact id wins) and the data file is never written.
+  ([#188](https://github.com/KodYazicam/hookyard/pull/188), closes
+  [#187](https://github.com/KodYazicam/hookyard/issues/187))
+
 ### Fixed
 
 - Terminal output never crashes on text UTF-8 cannot encode: a lone surrogate
