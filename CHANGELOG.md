@@ -17,6 +17,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Archive import rejects a request id that could never be addressed: ids
+  must be URL-safe path segments and must not be one of the reserved static
+  route names (`diff`, `export`, `pin`, `share`).
+  ([#163](https://github.com/KodYazicam/hookyard/issues/163))
+
 - Opening a data file no longer truncates every bin to the store's current
   per-bin limit; the next save used to persist that loss. A bin whose value
   is not a list is now reported instead of being silently erased.

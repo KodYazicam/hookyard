@@ -136,6 +136,22 @@ def test_write_archive_reports_unwritable_path(tmp_path) -> None:
             {
                 "version": 1,
                 "bin": "demo",
+                "requests": [dict(_record("demo").to_dict(), id="a/b")],
+            },
+            "URL-safe token",
+        ),
+        (
+            {
+                "version": 1,
+                "bin": "demo",
+                "requests": [dict(_record("demo").to_dict(), id="export")],
+            },
+            "reserved by the API",
+        ),
+        (
+            {
+                "version": 1,
+                "bin": "demo",
                 "requests": [
                     dict(_record("demo").to_dict(), id="same"),
                     dict(_record("demo").to_dict(), id="same"),
