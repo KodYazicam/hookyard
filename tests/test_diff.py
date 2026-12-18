@@ -26,14 +26,16 @@ def _record(
     )
 
 
-def test_deeply_nested_json_falls_back_to_text() -> None:
+def test_deeply_nested_json_is_diffed_without_crashing() -> None:
     depth = 2_000
     deep = "[" * depth + "]" * depth
     result = diff_requests(_record(body=deep), _record(body="plain"))
     body = result["changes"]["body"]
-    assert body["left_format"] == "text"
+    # CPython 3.14's JSON parser no longer recurses, so the left side may be
+    # pretty-printed instead of falling back to text; neither may crash.
+    assert body["left_format"] in {"json", "text"}
     assert body["right_format"] == "text"
-    assert deep in body["unified"]
+    assert body["unified"]
 
 
 def test_unparseable_integer_falls_back_to_text() -> None:
