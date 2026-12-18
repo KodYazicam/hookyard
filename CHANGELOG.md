@@ -17,6 +17,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The WebSocket handshake log line is redacted like the HTTP access log:
+  uvicorn prints `"WebSocket /ws?token=…" [accepted]` on `uvicorn.error`,
+  which did not carry the token filter, so opening the UI with `?token=`
+  wrote the secret to the terminal, a log file, or Docker logs.
+  ([#200](https://github.com/KodYazicam/hookyard/pull/200), closes
+  [#199](https://github.com/KodYazicam/hookyard/issues/199))
+
 - The OpenAPI document served at `/openapi.json` reports the real package
   version instead of the `0.1.0` placeholder, and every operation id in it is
   unique (the wildcard catch routes are no longer expanded into seven
