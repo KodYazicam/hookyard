@@ -2005,7 +2005,9 @@ def test_data_file_skips_a_record_with_an_overflowing_created_at(tmp_path) -> No
 def test_deeply_nested_data_file_fails_loudly(tmp_path) -> None:
     path = tmp_path / "store.json"
     path.write_text("[" * 100000 + "]" * 100000, encoding="utf-8")
-    with pytest.raises(ValueError, match="nested too deeply"):
+    # 3.14 parses the document and rejects its shape; older versions raise
+    # RecursionError from the parser. Both surface as a ValueError.
+    with pytest.raises(ValueError):
         JsonFileStore(path)
 
 

@@ -395,7 +395,10 @@ def test_archive_with_an_overflowing_created_at_fails_cleanly(tmp_path) -> None:
 def test_deeply_nested_archive_fails_cleanly(tmp_path) -> None:
     path = tmp_path / "archive.json"
     path.write_text("[" * 100000 + "]" * 100000, encoding="utf-8")
-    with pytest.raises(archive.ArchiveError, match="nested too deeply"):
+    # CPython 3.14's JSON parser no longer recurses, so the document is parsed
+    # and then rejected as a non-object; older ones hit RecursionError first.
+    # Either way the loader must answer with its own error, never a raw one.
+    with pytest.raises(archive.ArchiveError):
         archive.load_archive(path)
 
 

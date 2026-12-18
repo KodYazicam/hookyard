@@ -130,7 +130,9 @@ def test_load_presets_rejects_bad_files(tmp_path, payload: str, message: str) ->
 def test_load_presets_reports_json_the_parser_cannot_analyze(tmp_path) -> None:
     path = tmp_path / "presets.json"
     path.write_text("[" * 10_000 + "]" * 10_000, encoding="utf-8")
-    with pytest.raises(ValueError, match="nested too deeply"):
+    # 3.14 parses the document and rejects its shape; older versions raise
+    # RecursionError from the parser. Both surface as a ValueError.
+    with pytest.raises(ValueError):
         load_presets(path)
 
     path.write_text('{"presets": [], "x": ' + "1" * 5000 + "}", encoding="utf-8")

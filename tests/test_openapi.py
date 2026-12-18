@@ -123,7 +123,9 @@ def test_load_spec_rejects_bad_documents(tmp_path, payload: str, message: str) -
 def test_load_spec_reports_json_the_parser_cannot_analyze(tmp_path) -> None:
     path = tmp_path / "spec.json"
     path.write_text("[" * 10_000 + "]" * 10_000, encoding="utf-8")
-    with pytest.raises(ValueError, match="nested too deeply"):
+    # 3.14 parses the document and rejects its shape; older versions raise
+    # RecursionError from the parser. Both surface as a ValueError.
+    with pytest.raises(ValueError):
         load_spec(path)
 
     path.write_text('{"openapi": "3.0.0", "x": ' + "1" * 5000 + "}", encoding="utf-8")
@@ -131,16 +133,19 @@ def test_load_spec_reports_json_the_parser_cannot_analyze(tmp_path) -> None:
         load_spec(path)
 
 
-def test_operations_skip_an_example_that_cannot_be_serialized() -> None:
-    example: dict = {}
-    node = example
-    for _ in range(4_000):
-        node["next"] = {}
-        node = node["next"]
+def test_operations_skip_an_example_that_cannot_be_serialized(monkeypatch) -> None:
+    # CPython 3.14's JSON encoder handles any depth, so force the failure the
+    # guard exists for instead of depending on the interpreter's limit.
+    def boom(*args, **kwargs):
+        raise RecursionError
+
+    monkeypatch.setattr("hookyard.openapi.json.dumps", boom)
     doc = {
         "openapi": "3.0.0",
         "paths": {
-            "/x": {"post": {"requestBody": {"content": {"application/json": {"example": example}}}}}
+            "/x": {
+                "post": {"requestBody": {"content": {"application/json": {"example": {"a": 1}}}}}
+            }
         },
     }
     found = operations(doc)
