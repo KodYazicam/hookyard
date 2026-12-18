@@ -13,6 +13,10 @@ import re
 from urllib.parse import unquote
 
 REDACTED = "[redacted]"
+# Loggers that print request lines: the HTTP access log and the WebSocket
+# handshake ("WebSocket /ws?token=…" [accepted]), which uvicorn logs on its
+# error logger instead.
+DEFAULT_LOGGERS = ("uvicorn.access", "uvicorn.error")
 # Match the query parameter, not a longer name like access_token or mytoken:
 # the \b only fires between a non-word character (or the start) and "token".
 TOKEN_QUERY_RE = re.compile(r"(?i)(\btoken=)[^&\s\"]*")
@@ -59,7 +63,15 @@ class RedactTokenFilter(logging.Filter):
 
 
 def install_access_log_redaction(logger: logging.Logger | None = None) -> None:
-    """Attach the filter once, before uvicorn starts serving."""
-    target = logger or logging.getLogger("uvicorn.access")
-    if not any(isinstance(item, RedactTokenFilter) for item in target.filters):
-        target.addFilter(RedactTokenFilter())
+    """Attach the filter once to every logger that prints request lines.
+
+    Without an explicit logger both uvicorn loggers are covered: the access
+    logger for HTTP and the error logger for the WebSocket handshake, whose
+    path carries the token the UI puts in the feed URL.
+    """
+    targets = (
+        [logger] if logger is not None else [logging.getLogger(name) for name in DEFAULT_LOGGERS]
+    )
+    for target in targets:
+        if not any(isinstance(item, RedactTokenFilter) for item in target.filters):
+            target.addFilter(RedactTokenFilter())

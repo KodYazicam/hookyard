@@ -247,7 +247,7 @@ hookyard --token super-secret
 
 The catch URL stays open. That is the point of a webhook inspector. If the UI is on a LAN, **always** set a token.
 
-The access log redacts `?token=` values (`token=[redacted]`), so the secret does not reach the terminal or a log file. The `Authorization` header and the auth cookie are never logged.
+The access log redacts `?token=` values (`token=[redacted]`), for HTTP requests and WebSocket handshakes alike, so the secret does not reach the terminal or a log file. The `Authorization` header and the auth cookie are never logged.
 
 ## Expose it to the internet
 
@@ -650,7 +650,7 @@ app = create_app(secrets={"github": "..."}, allow_remote_replay=False, token="ui
 
 - Default bind is loopback.
 - The live WebSocket feed rejects a browser `Origin` that does not match `Host` (or `X-Forwarded-Host` behind a proxy), so a cross-site page cannot read captured webhooks. Non-browser clients that send no `Origin` still connect.
-- The uvicorn access log redacts `?token=` values, so a UI or API link cannot leak the bearer secret into logs.
+- The uvicorn log redacts `?token=` values (HTTP access lines and WebSocket handshakes), so a UI or API link cannot leak the bearer secret into logs.
 - Replay resolves IPs; metadata stays blocked.
 - The MCP client uses a proxy-free opener for loopback calls, keeps the bearer token on the configured origin across redirects, and caps API responses at 8 MiB.
 - UI method/path are rendered with `textContent` (no HTML injection from a crafted webhook path).
