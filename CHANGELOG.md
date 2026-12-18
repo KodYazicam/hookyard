@@ -5,7 +5,11 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [1.10.0] - 2026-12-18
+
+An offline-CLI filtering minor. `hookyard tail` and the offline `hookyard list` can now narrow what they print with `--q` and `--method`, the same match as the UI search and the API. Four fixes come with it: the served OpenAPI document reports the real version with unique operation ids, an unrenderable validation error answers `422` instead of crashing the handler, a failed replay always releases its connection, and the WebSocket handshake log line redacts the token like the HTTP access log.
+
+Related: [#194 - feat: filter tail and offline list output](https://github.com/KodYazicam/hookyard/pull/194), [#196 - fix: report the real version in the OpenAPI document](https://github.com/KodYazicam/hookyard/pull/196), [#192 - fix: answer 422 instead of 500 when the invalid input cannot be rendered](https://github.com/KodYazicam/hookyard/pull/192), [#190 - fix: release the replay connection on every failure path](https://github.com/KodYazicam/hookyard/pull/190), [#200 - fix: redact the token from the WebSocket handshake log](https://github.com/KodYazicam/hookyard/pull/200).
 
 ### Added
 
