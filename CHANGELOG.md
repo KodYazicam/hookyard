@@ -5,6 +5,28 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.10.1] - 2026-12-18
+
+A response-hardening patch. Captured payloads and token-bearing pages are no longer cacheable, the UI stops leaking a `?token=` URL through `Referer`, and the auth cookie is marked `Secure` when the inspector is reached over HTTPS.
+
+Related: [#206 - fix: keep sensitive responses uncached and the auth cookie HTTPS-only](https://github.com/KodYazicam/hookyard/pull/206).
+
+### Fixed
+
+- Every response except `/static/` now carries `Cache-Control: no-store`,
+  `Referrer-Policy: no-referrer`, and `X-Content-Type-Options: nosniff`.
+  A captured request (headers, body, and often live HMAC secrets) or a
+  `401` page opened from `/?token=…` must not be stored by a browser or a
+  proxy, and the token must not travel in a `Referer` header.
+  ([#206](https://github.com/KodYazicam/hookyard/pull/206), closes
+  [#202](https://github.com/KodYazicam/hookyard/issues/202))
+
+- The `hookyard_token` cookie is set with `Secure` when the request is
+  HTTPS (the usual tunnel setup), so a browser cannot replay it over plain
+  HTTP to the same host. Local `http://127.0.0.1` still works without it.
+  ([#206](https://github.com/KodYazicam/hookyard/pull/206), closes
+  [#202](https://github.com/KodYazicam/hookyard/issues/202))
+
 ## [1.10.0] - 2026-12-18
 
 An offline-CLI filtering minor. `hookyard tail` and the offline `hookyard list` can now narrow what they print with `--q` and `--method`, the same match as the UI search and the API. Four fixes come with it: the served OpenAPI document reports the real version with unique operation ids, an unrenderable validation error answers `422` instead of crashing the handler, a failed replay always releases its connection, and the WebSocket handshake log line redacts the token like the HTTP access log.
