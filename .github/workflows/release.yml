@@ -12,6 +12,8 @@ permissions:
 jobs:
   release:
     runs-on: ubuntu-latest
+    # The PyPI trusted publisher is registered for this environment. It has
+    # no protection rules, so the release itself is not held up by it.
     environment: pypi
     steps:
       - uses: actions/checkout@v7
@@ -25,10 +27,6 @@ jobs:
       - run: pip install -e ".[dev]"
       - run: pytest
       - run: python -m build
-      - name: Publish to PyPI
-        uses: pypa/gh-action-pypi-publish@release/v1
-        with:
-          attestations: true
       - name: Notes from CHANGELOG
         run: |
           version="${GITHUB_REF_NAME#v}"
@@ -39,6 +37,22 @@ jobs:
           ' CHANGELOG.md > "${RUNNER_TEMP}/notes.md"
           test -s "${RUNNER_TEMP}/notes.md"
       - name: GitHub Release
+        # The release is the part that always works: create it (or refresh a
+        # hand-made one) with the built artifacts before PyPI is attempted.
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --notes-file "${RUNNER_TEMP}/notes.md"
+        run: |
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release edit "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --notes-file "${RUNNER_TEMP}/notes.md"
+          else
+            gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --notes-file "${RUNNER_TEMP}/notes.md"
+          fi
+          gh release upload "$GITHUB_REF_NAME" dist/* --clobber
+      - name: Publish to PyPI
+        # Publishing needs the trusted publisher on pypi.org. Once it is
+        # configured, set PYPI_PUBLISH=true in the repository variables and
+        # this step starts running; the rest of the release already succeeded.
+        if: vars.PYPI_PUBLISH == 'true'
+        uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          attestations: true
