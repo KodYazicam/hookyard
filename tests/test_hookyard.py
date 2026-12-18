@@ -1240,6 +1240,37 @@ def test_ordinary_tokens_are_remembered_in_a_cookie() -> None:
     assert client.get("/api/bins").status_code == 200
 
 
+def test_sensitive_responses_are_not_cacheable() -> None:
+    client = TestClient(create_app(token="s3cret"))
+    unauthorized = client.get("/api/bins")
+    assert unauthorized.status_code == 401
+    authorized = client.get("/api/bins", headers={"Authorization": "Bearer s3cret"})
+    assert authorized.status_code == 200
+    ui = client.get("/", headers={"Authorization": "Bearer s3cret"})
+    assert ui.status_code == 200
+    for response in (unauthorized, authorized, ui):
+        assert response.headers["cache-control"] == "no-store"
+        assert response.headers["referrer-policy"] == "no-referrer"
+        assert response.headers["x-content-type-options"] == "nosniff"
+
+
+def test_static_assets_keep_their_caching() -> None:
+    client = TestClient(create_app())
+    response = client.get("/static/app.css")
+    assert response.status_code == 200
+    assert "cache-control" not in response.headers
+
+
+def test_auth_cookie_is_secure_only_over_https() -> None:
+    plain = TestClient(create_app(token="s3cret"))
+    cookie = plain.get("/", params={"token": "s3cret"}).headers["set-cookie"].lower()
+    assert "; secure" not in cookie
+
+    secure = TestClient(create_app(token="s3cret"), base_url="https://testserver")
+    cookie = secure.get("/", params={"token": "s3cret"}).headers["set-cookie"].lower()
+    assert "; secure" in cookie
+
+
 @pytest.mark.parametrize(
     "origin, host, expected",
     [

@@ -288,7 +288,28 @@ def create_app(
             and _cookie_value_ok(token)
             and _token_eq(request.query_params.get("token") or "", token)
         ):
-            response.set_cookie("hookyard_token", token, httponly=True, samesite="lax")
+            response.set_cookie(
+                "hookyard_token",
+                token,
+                httponly=True,
+                samesite="lax",
+                # Behind the usual tunnel the UI is HTTPS: never let the
+                # browser send this cookie over plain HTTP to the same host.
+                secure=request.url.scheme == "https",
+            )
+        return response
+
+    @app.middleware("http")
+    async def response_hardening(request: Request, call_next):  # type: ignore[no-untyped-def]
+        # Declared after auth_gate so it wraps that middleware's early
+        # responses too: the most recently added middleware runs first.
+        # Captured payloads and token-bearing pages must not be cached, and a
+        # URL that carries ?token= must not leak through a Referer header.
+        response = await call_next(request)
+        if not request.url.path.startswith("/static/"):
+            response.headers.setdefault("Cache-Control", "no-store")
+            response.headers.setdefault("Referrer-Policy", "no-referrer")
+            response.headers.setdefault("X-Content-Type-Options", "nosniff")
         return response
 
     @app.get("/", response_class=HTMLResponse)
