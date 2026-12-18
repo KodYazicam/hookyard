@@ -33,9 +33,9 @@ def test_redact_token(value: str, expected: str) -> None:
     assert redact_token(value) == expected
 
 
-def _record(msg: str, args: object) -> logging.LogRecord:
+def _record(msg: str, args: object, name: str = "uvicorn.access") -> logging.LogRecord:
     return logging.LogRecord(
-        "uvicorn.access",
+        name,
         logging.INFO,
         __file__,
         1,
@@ -57,9 +57,12 @@ def test_filter_redacts_http_access_log() -> None:
 
 
 def test_filter_redacts_websocket_access_log() -> None:
+    # uvicorn logs the WebSocket handshake on its error logger, not the
+    # access logger.
     record = _record(
         '%s - "WebSocket %s" %d',
         ("127.0.0.1:1", "/ws?token=secret&x=1", 403),
+        name="uvicorn.error",
     )
     assert RedactTokenFilter().filter(record)
     message = record.getMessage()
@@ -86,3 +89,23 @@ def test_install_is_idempotent() -> None:
         assert isinstance(logger.filters[0], RedactTokenFilter)
     finally:
         logger.filters.clear()
+
+
+def test_install_covers_the_websocket_handshake_logger() -> None:
+    # The HTTP access log and the WebSocket handshake (uvicorn.error) must
+    # both be filtered: the feed URL carries the token in its query string.
+    loggers = [
+        logging.getLogger("uvicorn.access"),
+        logging.getLogger("uvicorn.error"),
+    ]
+    for logger in loggers:
+        logger.filters.clear()
+    try:
+        install_access_log_redaction()
+        install_access_log_redaction()
+        for logger in loggers:
+            assert len(logger.filters) == 1
+            assert isinstance(logger.filters[0], RedactTokenFilter)
+    finally:
+        for logger in loggers:
+            logger.filters.clear()
