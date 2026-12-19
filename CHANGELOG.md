@@ -5,6 +5,20 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.11.0] - 2026-12-19
+
+A Host-header hardening release. Without a token, the UI, API, and live feed now refuse public hostnames, so a DNS-rebinding page can no longer read captured webhooks. A new `--allow-host` explicitly trusts a tunnel or reverse-proxy domain.
+
+Related: [#212 - fix: refuse foreign Host headers on tokenless UI/API/feed](https://github.com/KodYazicam/hookyard/pull/212).
+
+### Added
+
+- `--allow-host HOST` (repeatable) and `HOOKYARD_ALLOWED_HOSTS` trust extra hostnames for the tokenless UI/API, such as a tunnel or reverse-proxy domain. ([#212](https://github.com/KodYazicam/hookyard/pull/212), closes [#211](https://github.com/KodYazicam/hookyard/issues/211))
+
+### Fixed
+
+- A DNS-rebinding page could read the UI, `/api`, and the live feed: it reaches `127.0.0.1` with its own hostname in both `Host` and `Origin`, so the WebSocket origin check passed and same-origin API reads were readable. Without a token, those routes now only accept a local `Host` (localhost, a single-label or private-use name, or an IP literal) or a hostname trusted with `--allow-host`. Catch URLs, `/health`, and `/static` stay reachable from any host so vendors can post through a tunnel, and `--token` deployments are unchanged because the token already gates the data. ([#212](https://github.com/KodYazicam/hookyard/pull/212), closes [#211](https://github.com/KodYazicam/hookyard/issues/211))
+
 ## [1.10.2] - 2026-12-19
 
 An OpenAPI matching patch. A concrete path now wins over a templated one, and local `$ref` chains are followed again, so a suggested replay target and example body belong to the operation that actually handled the capture.
