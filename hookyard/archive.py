@@ -16,11 +16,20 @@ from pathlib import Path
 from typing import Any
 
 from .atomic import write_text_atomic
-from .store import DOT_SEGMENT_IDS, MemoryStore, RequestRecord, record_from_dict
+from .store import (
+    DOT_SEGMENT_IDS,
+    BinExistsError,
+    MemoryStore,
+    RequestRecord,
+    record_from_dict,
+)
 
 ARCHIVE_VERSION = 1
 ARCHIVE_FORMAT = "hookyard-bin"
 MAX_BIN_ID = 64
+# How often an import retries when a concurrent importer takes the chosen
+# bin name between the listing and the insert.
+IMPORT_ATTEMPTS = 100
 BIN_ID_RE = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
 # A share snapshot embeds its archive as an inert JSON block, so the same HTML
 # that reads in a browser can be imported again (hookyard import demo.html).
@@ -222,15 +231,21 @@ def import_archive(store: MemoryStore, archive: Archive, *, rename: bool = False
             f"archive has {len(archive.records)} requests, more than the "
             f"store keeps per bin ({store.limit})"
         )
-    if archive.bin_id in store.bins():
-        if not rename:
-            raise ArchiveError(
-                f"bin {archive.bin_id!r} already exists; "
-                "pass rename=True (CLI: --rename; API: ?rename=true) "
-                "to import under a new name"
-            )
-        destination = unique_bin_id(store.bins(), archive.bin_id)
-    else:
-        destination = archive.bin_id
-    store.import_bin(destination, archive.records)
-    return destination
+    destination = archive.bin_id
+    for _attempt in range(IMPORT_ATTEMPTS):
+        if destination in store.bins():
+            if not rename:
+                raise ArchiveError(
+                    f"bin {archive.bin_id!r} already exists; "
+                    "pass rename=True (CLI: --rename; API: ?rename=true) "
+                    "to import under a new name"
+                )
+            destination = unique_bin_id(store.bins(), archive.bin_id)
+        try:
+            store.import_bin(destination, archive.records)
+        except BinExistsError:
+            # Another importer took the name between the listing and the
+            # insert; the next listing sees it and chooses again.
+            continue
+        return destination
+    raise ArchiveError(f"cannot find a free bin name for {archive.bin_id!r}")

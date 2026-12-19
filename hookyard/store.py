@@ -33,6 +33,11 @@ class RequestRecord:
 
 Listener = Callable[[RequestRecord], None]
 
+
+class BinExistsError(ValueError):
+    """A bin with that id already exists (raised by an import)."""
+
+
 # RFC 9110 method: an HTTP token. Archives are validated against it because
 # their method is later embedded in shell commands and log lines.
 METHOD_TOKEN_RE = re.compile(r"^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$")
@@ -323,7 +328,7 @@ class MemoryStore:
             )
         with self._lock:
             if bin_id in self._bins:
-                raise ValueError(f"bin {bin_id!r} already exists")
+                raise BinExistsError(f"bin {bin_id!r} already exists")
             self._bins[bin_id] = [replace(record, bin_id=bin_id) for record in records]
 
     def subscribe(self, listener: Listener) -> Callable[[], None]:
