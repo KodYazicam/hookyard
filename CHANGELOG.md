@@ -5,6 +5,16 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.12.5] - 2026-12-19
+
+A data-file safety patch. Two saves racing at the same time can no longer silently lose one of them.
+
+Related: [#247 - fix: check the data file right before the rename](https://github.com/KodYazicam/hookyard/pull/247).
+
+### Fixed
+
+- The data-file identity check ran before the whole serialized write, so two processes saving at the same time could both pass it and the second rename erased the first, already acknowledged, save. `write_text_atomic` now runs the check through a `before_replace` callback with the finished temporary file in place and the target untouched, one syscall before the rename; a conflict raises `DataFileConflictError` and leaves no temporary file behind. ([#247](https://github.com/KodYazicam/hookyard/pull/247), closes [#246](https://github.com/KodYazicam/hookyard/issues/246))
+
 ## [1.12.4] - 2026-12-19
 
 A hardening patch. Two untrusted-input scans are linear again, and the data file, the curl command, preset validation, and OpenAPI reference handling each keep or report what they should.
