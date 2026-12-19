@@ -546,13 +546,18 @@ importFileEl.onchange = async () => {
   const file = importFileEl.files[0];
   importFileEl.value = "";
   if (!file) return;
+  const text = await file.text();
   let archiveDocument;
   try {
-    archiveDocument = JSON.parse(await file.text());
+    archiveDocument = JSON.parse(text);
   } catch (error) {
-    emptyEl.hidden = false;
-    emptyEl.textContent = `Cannot read this archive: ${error.message}`;
-    return;
+    if (!text.trimStart().startsWith("<")) {
+      emptyEl.hidden = false;
+      emptyEl.textContent = `Cannot read this archive: ${error.message}`;
+      return;
+    }
+    // An HTML share snapshot embeds its archive; the API extracts it.
+    archiveDocument = text;
   }
   const send = (rename) =>
     fetch(`/api/bins/import?rename=${rename}`, {

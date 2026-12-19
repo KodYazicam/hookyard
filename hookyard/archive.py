@@ -22,10 +22,43 @@ ARCHIVE_VERSION = 1
 ARCHIVE_FORMAT = "hookyard-bin"
 MAX_BIN_ID = 64
 BIN_ID_RE = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
+# A share snapshot embeds its archive as an inert JSON block, so the same HTML
+# that reads in a browser can be imported again (hookyard import demo.html).
+# The id is the contract between share.py (writer) and this module (reader).
+EMBED_SCRIPT_ID = "hookyard-archive"
+_EMBED_RE = re.compile(
+    rf'<script type="application/json" id="{EMBED_SCRIPT_ID}">(.*?)</script>',
+    re.DOTALL,
+)
 
 
 class ArchiveError(ValueError):
     """A malformed, unsupported, or unwritable archive."""
+
+
+def extract_embedded_archive(text: Any) -> Any | None:
+    """Return the archive document embedded in an HTML share snapshot, if any.
+
+    A snapshot writes the archive as inert JSON in a data block, so the HTML
+    can be imported again. Returns None when the text holds no such block; a
+    block that is not valid JSON is an error (the snapshot was edited).
+    """
+    if not isinstance(text, str):
+        return None
+    match = _EMBED_RE.search(text)
+    if match is None:
+        return None
+    try:
+        return json.loads(match.group(1))
+    except json.JSONDecodeError as error:
+        raise ArchiveError(
+            f"embedded archive is not valid JSON ({error.msg} at line {error.lineno})"
+        ) from error
+    except RecursionError:
+        raise ArchiveError("embedded archive is nested too deeply to parse") from None
+    except ValueError as error:
+        # An integer past the int-digit limit is a plain ValueError.
+        raise ArchiveError(f"embedded archive is not valid JSON: {error}") from error
 
 
 @dataclass(frozen=True)
@@ -80,9 +113,14 @@ def load_archive(path: str | Path) -> Archive:
     try:
         raw = json.loads(text)
     except json.JSONDecodeError as error:
-        raise ArchiveError(
-            f"{file} is not valid JSON: {error.msg} (line {error.lineno})"
-        ) from error
+        # A share snapshot is HTML: import the archive embedded in it.
+        raw = extract_embedded_archive(text)
+        if raw is None:
+            if text.lstrip()[:1] == "<":
+                raise ArchiveError(f"{file}: this HTML has no embedded hookyard archive") from error
+            raise ArchiveError(
+                f"{file} is not valid JSON: {error.msg} (line {error.lineno})"
+            ) from error
     except RecursionError:
         raise ArchiveError(f"{file} is nested too deeply to parse") from None
     except ValueError as error:
@@ -98,6 +136,16 @@ def parse_archive(raw: Any, *, source: str | None = None) -> Archive:
     def fail(message: str) -> None:
         prefix = f"{source}: " if source else ""
         raise ArchiveError(prefix + message)
+
+    if isinstance(raw, str):
+        # The API receives a JSON document, but the UI forwards a file it
+        # cannot parse as JSON as text: an HTML share snapshot carries its
+        # archive in an embedded block.
+        extracted = extract_embedded_archive(raw)
+        if extracted is not None:
+            raw = extracted
+        elif raw.lstrip()[:1] == "<":
+            fail("this HTML has no embedded hookyard archive")
 
     if not isinstance(raw, dict):
         fail("archive is not a JSON object")

@@ -7,6 +7,7 @@ from fastapi.testclient import TestClient
 
 from hookyard import share
 from hookyard.app import create_app
+from hookyard.archive import extract_embedded_archive, parse_archive
 from hookyard.cli import main as cli_main
 from hookyard.persist import JsonFileStore
 from hookyard.store import MemoryStore, new_record
@@ -233,3 +234,63 @@ def test_share_endpoint_is_token_protected_and_sanitizes_the_filename() -> None:
     )
     assert response.status_code == 200
     assert response.headers["content-disposition"] == 'attachment; filename="a_b.html"'
+
+
+def test_share_snapshot_round_trips_through_import(tmp_path) -> None:
+    data_file = tmp_path / "store.json"
+    store = JsonFileStore(data_file)
+    store.add(_record(body="roundtrip body"))
+    snapshot = tmp_path / "demo.html"
+    assert cli_main(["share", "demo", "-o", str(snapshot), "--data-file", str(data_file)]) == 0
+
+    imported_file = tmp_path / "imported.json"
+    assert cli_main(["import", str(snapshot), "--data-file", str(imported_file)]) == 0
+    restored = JsonFileStore(imported_file)
+    assert [record.body for record in restored.list("demo")] == ["roundtrip body"]
+
+
+def test_share_embedded_archive_matches_the_page_redaction() -> None:
+    document = share.render_share(
+        "demo",
+        [_record(headers={"Authorization": "Bearer topsecret", "content-type": "text/plain"})],
+    )
+    assert "topsecret" not in document
+    embedded = extract_embedded_archive(document)
+    assert embedded["requests"][0]["headers"]["Authorization"] == share.REDACTED
+    assert embedded["requests"][0]["headers"]["content-type"] == "text/plain"
+
+
+def test_share_embedded_archive_keeps_sensitive_headers_when_asked() -> None:
+    document = share.render_share(
+        "demo",
+        [_record(headers={"Authorization": "Bearer topsecret"})],
+        redact=False,
+    )
+    embedded = extract_embedded_archive(document)
+    assert embedded["requests"][0]["headers"]["Authorization"] == "Bearer topsecret"
+
+
+def test_share_embedded_archive_cannot_be_ended_by_a_captured_body() -> None:
+    body = '</script><script>alert("x")</script>'
+    document = share.render_share("demo", [_record(body=body)])
+    assert "</script><script>" not in document
+    assert parse_archive(document).records[0].body == body
+
+
+def test_share_without_an_addressable_bin_id_has_no_archive() -> None:
+    document = share.render_share('bad"id', [_record()])
+    assert extract_embedded_archive(document) is None
+    assert "carries its archive" not in document
+
+
+def test_import_endpoint_accepts_a_share_snapshot_as_text() -> None:
+    document = share.render_share("demo", [_record()])
+    client = TestClient(create_app(store=MemoryStore()))
+
+    response = client.post("/api/bins/import", json=document)
+    assert response.status_code == 200
+    assert response.json()["bin"] == "demo"
+
+    plain_html = client.post("/api/bins/import", json="<html>no archive</html>")
+    assert plain_html.status_code == 400
+    assert "no embedded hookyard archive" in plain_html.json()["error"]
