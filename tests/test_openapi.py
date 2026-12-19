@@ -371,6 +371,38 @@ def test_schema_examples_reuse_a_ref_for_sibling_properties() -> None:
     }
 
 
+def test_shared_schema_dag_builds_each_example_once() -> None:
+    # Every level references the one below seven times: without memoizing,
+    # the example expanded 7^8 times and operations() took ~29 s.
+    schemas: dict = {"S0": {"type": "string"}}
+    for level in range(1, 9):
+        schemas[f"S{level}"] = {
+            "type": "object",
+            "properties": {
+                f"p{index}": {"$ref": f"#/components/schemas/S{level - 1}"} for index in range(7)
+            },
+        }
+    doc = {
+        "openapi": "3.0.0",
+        "components": {"schemas": schemas},
+        "paths": {
+            "/x": {
+                "post": {
+                    "requestBody": {
+                        "content": {
+                            "application/json": {"schema": {"$ref": "#/components/schemas/S8"}}
+                        }
+                    }
+                }
+            }
+        },
+    }
+    started = time.monotonic()
+    found = operations(doc)
+    assert time.monotonic() - started < 2.0
+    assert len(found) == 1
+
+
 def test_match_operation_literal_templated_and_method() -> None:
     found = operations(spec())
     assert match_operation(found, "post", "/webhooks/stripe").operation_id == ("stripeWebhook")

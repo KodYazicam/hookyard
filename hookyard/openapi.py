@@ -14,6 +14,10 @@ from urllib.parse import quote, unquote, urlsplit, urlunsplit
 
 HTTP_METHODS = ("get", "post", "put", "patch", "delete", "head", "options")
 MAX_SCHEMA_DEPTH = 8
+# An example is serialized into the OpenAPI panel and the replay body, so its
+# expanded JSON size is capped: a shared-schema DAG otherwise multiplies out
+# to hundreds of megabytes even when each schema is expanded once.
+MAX_EXAMPLE_VALUES = 10_000
 _PATH_PARAM_RE = re.compile(r"\{([^{}]+)\}")
 _FORMAT_EXAMPLES = {
     "date": "2024-01-01",
@@ -351,7 +355,7 @@ def _example_body(operation: dict[str, Any], doc: dict[str, Any]) -> tuple[str |
                     value = entry["value"]
                     break
     if value is None and "schema" in media:
-        value = _example_from_schema(media["schema"], doc)
+        value = _example_from_schema(media["schema"], doc, cache={})
     if value is None:
         return None, content_type
     try:
@@ -363,33 +367,75 @@ def _example_body(operation: dict[str, Any], doc: dict[str, Any]) -> tuple[str |
 
 
 def _example_from_schema(
-    schema: Any, doc: dict[str, Any], depth: int = 0, seen: set[str] | None = None
+    schema: Any,
+    doc: dict[str, Any],
+    depth: int = 0,
+    seen: set[str] | None = None,
+    cache: dict[int, tuple[Any, int]] | None = None,
 ) -> Any:
+    value, _size = _example_with_size(schema, doc, depth, seen, cache)
+    return value
+
+
+def _example_with_size(
+    schema: Any,
+    doc: dict[str, Any],
+    depth: int,
+    seen: set[str] | None,
+    cache: dict[int, tuple[Any, int]] | None,
+) -> tuple[Any, int]:
+    """Build an example and its expanded size (one per JSON value).
+
+    A shared schema is expanded once: without the cache a DAG of ``$ref``s
+    costs ``fanout^depth`` calls (a 3 KB spec took 29 s). The size is what
+    gets serialized, and caching alone still built a 220 MB body from that
+    spec, so an example larger than ``MAX_EXAMPLE_VALUES`` is dropped.
+    """
     if depth > MAX_SCHEMA_DEPTH:
-        return None
+        return None, 1
     if seen is None:
         seen = set()
     schema = _resolve(doc, schema, seen)
     if not isinstance(schema, dict):
-        return None
+        return None, 1
+    if cache is None:
+        cache = {}
+    if id(schema) in cache:
+        return cache[id(schema)]
+    value, size = _example_resolved(schema, doc, depth, seen, cache)
+    if size > MAX_EXAMPLE_VALUES:
+        value, size = None, 1
+    cache[id(schema)] = (value, size)
+    return value, size
+
+
+def _example_resolved(
+    schema: dict[str, Any],
+    doc: dict[str, Any],
+    depth: int,
+    seen: set[str],
+    cache: dict[int, tuple[Any, int]],
+) -> tuple[Any, int]:
     for key in ("example", "default", "const"):
         if key in schema and schema[key] is not None:
-            return schema[key]
+            return schema[key], 1
     enum = schema.get("enum")
     if isinstance(enum, list) and enum:
-        return enum[0]
+        return enum[0], 1
 
     all_of = schema.get("allOf")
     if isinstance(all_of, list) and all_of:
         merged: dict[str, Any] = {}
+        total = 1
         for part in all_of:
-            value = _example_from_schema(part, doc, depth + 1, set(seen))
+            value, size = _example_with_size(part, doc, depth + 1, set(seen), cache)
+            total += size
             if isinstance(value, dict):
                 merged.update(value)
-        return merged or None
+        return (merged or None), total
     one_of = schema.get("oneOf") or schema.get("anyOf")
     if isinstance(one_of, list) and one_of:
-        return _example_from_schema(one_of[0], doc, depth + 1, set(seen))
+        return _example_with_size(one_of[0], doc, depth + 1, set(seen), cache)
 
     kind = schema.get("type")
     if isinstance(kind, list):
@@ -398,25 +444,26 @@ def _example_from_schema(
         kind = next((entry for entry in kind if entry != "null"), None)
     if kind is not None and not isinstance(kind, str):
         # A malformed type cannot be looked up as a hashable name.
-        return None
+        return None, 1
     if kind == "object" or "properties" in schema:
         properties = schema.get("properties")
         if not isinstance(properties, dict):
-            return {}
-        return {
-            name: _example_from_schema(prop, doc, depth + 1, set(seen))
-            for name, prop in properties.items()
-        }
+            return {}, 1
+        example: dict[str, Any] = {}
+        total = 1
+        for name, prop in properties.items():
+            value, size = _example_with_size(prop, doc, depth + 1, set(seen), cache)
+            example[name] = value
+            total += size
+        return example, total
     if kind == "array":
-        item = _example_from_schema(schema.get("items"), doc, depth + 1, set(seen))
-        return [item] if item is not None else []
+        item, size = _example_with_size(schema.get("items"), doc, depth + 1, set(seen), cache)
+        return ([item] if item is not None else []), 1 + size
     if kind == "string":
-        return _FORMAT_EXAMPLES.get(str(schema.get("format")), "string")
+        return _FORMAT_EXAMPLES.get(str(schema.get("format")), "string"), 1
     if kind in _TYPE_EXAMPLES:
-        return _TYPE_EXAMPLES[kind]
-    if kind == "null":
-        return None
-    return None
+        return _TYPE_EXAMPLES[kind], 1
+    return None, 1
 
 
 def _resolve(doc: dict[str, Any], node: Any, seen: set[str] | None = None) -> Any:
