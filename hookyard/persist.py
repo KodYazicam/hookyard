@@ -77,23 +77,28 @@ class JsonFileStore(MemoryStore):
 
         Reading through one descriptor and fstat()-ing it keeps the text and
         its signature from the same file even when another writer replaces
-        the path mid-read. If the path already points elsewhere when the read
-        finishes, the text is stale: retry instead of recording the newer
-        file's identity, which would let the next save erase that writer's
-        change. A file that vanished before it could be opened loads as an
-        empty store, like one that never existed.
+        the path mid-read. The descriptor is fstat()-ed before and after the
+        read: an in-place writer (``cp``, a shell redirect, many editors)
+        keeps the inode, so only the changed mtime/size tells that the text
+        may be old while the path already holds the new content. If either
+        the descriptor or the path changed, the text is stale: retry instead
+        of recording the newer file's identity, which would let the next save
+        erase that writer's change. A file that vanished before it could be
+        opened loads as an empty store, like one that never existed.
         """
         for _attempt in range(LOAD_ATTEMPTS):
             try:
                 with self.path.open("rb") as handle:
+                    before = os.fstat(handle.fileno())
                     raw = handle.read()
-                    info = os.fstat(handle.fileno())
+                    after = os.fstat(handle.fileno())
             except FileNotFoundError:
                 if self._disk_signature_now() is None:
                     return "", None
                 continue
-            signature = (info.st_ino, info.st_mtime_ns, info.st_size)
-            if self._disk_signature_now() == signature:
+            signature = (before.st_ino, before.st_mtime_ns, before.st_size)
+            after_signature = (after.st_ino, after.st_mtime_ns, after.st_size)
+            if after_signature == signature and self._disk_signature_now() == signature:
                 return raw.decode("utf-8"), signature
         raise ValueError(
             f"cannot load data file {self.path}: it keeps changing; "
