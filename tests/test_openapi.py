@@ -372,6 +372,48 @@ def test_match_operation_literal_templated_and_method() -> None:
     assert match_operation(found, "post", "/nope") is None
 
 
+def test_match_operation_prefers_a_concrete_path_over_a_templated_one() -> None:
+    # OpenAPI matches concrete paths before templated ones, whatever the
+    # document order: the capture /pets/mine is not /pets/{id}.
+    doc = {
+        "openapi": "3.1.0",
+        "paths": {
+            "/pets/{id}": {"get": {"operationId": "getPet"}},
+            "/pets/mine": {"get": {"operationId": "getMyPets"}},
+        },
+    }
+    found = operations(doc)
+    assert match_operation(found, "get", "/pets/mine").operation_id == "getMyPets"
+    assert match_operation(found, "get", "/pets/42").operation_id == "getPet"
+
+
+def test_match_operation_prefers_the_less_templated_operation() -> None:
+    doc = {
+        "openapi": "3.1.0",
+        "paths": {
+            "/{owner}/{repo}": {"get": {"operationId": "generic"}},
+            "/{owner}/stats": {"get": {"operationId": "ownerStats"}},
+        },
+    }
+    found = operations(doc)
+    # Both templates match /octo/stats; the literal segment is more specific.
+    assert match_operation(found, "get", "/octo/stats").operation_id == "ownerStats"
+    assert match_operation(found, "get", "/octo/hello").operation_id == "generic"
+
+
+def test_match_operation_keeps_document_order_on_a_tie() -> None:
+    doc = {
+        "openapi": "3.1.0",
+        "paths": {
+            "/{a}/x": {"get": {"operationId": "first"}},
+            "/y/{b}": {"get": {"operationId": "second"}},
+        },
+    }
+    found = operations(doc)
+    # Equal parameter count and literal length: the first declaration wins.
+    assert match_operation(found, "get", "/y/x").operation_id == "first"
+
+
 def test_openapi_endpoint_matches_and_reports_misses() -> None:
     client = TestClient(create_app(openapi_spec=spec()))
     created = client.post("/b/hooks/webhooks/stripe", content=b'{"ok":true}').json()
