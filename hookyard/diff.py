@@ -78,6 +78,14 @@ def _body_diff(left: str, right: str, left_size: int, right_size: int) -> dict[s
             lineterm="",
         )
     )
+    if not unified and left_text != right_text:
+        # splitlines() drops the terminators, so a change that only touches
+        # them ("a\n" vs "a", "\r\n" vs "\n") renders as an empty diff. Show
+        # the exact texts instead of hiding the change the caller reported.
+        unified = (
+            f"--- left ({left_format})\n+++ right ({right_format})\n"
+            f"- {left_text!r}\n+ {right_text!r}"
+        )
     return {
         # Use the sizes captured with the request: re-encoding can fail for
         # text with lone surrogates (a hand-edited data file or archive).

@@ -140,6 +140,19 @@ def test_text_body_diff_uses_lines() -> None:
     assert "+line three" in body["unified"]
 
 
+def test_terminator_only_change_is_still_shown() -> None:
+    # splitlines() drops the terminators, so this change used to render as an
+    # empty diff even though the requests are reported as different.
+    for left_body, right_body in (
+        ("hello\n", "hello"),
+        ("a\r\nb", "a\nb"),
+    ):
+        body = diff_requests(_record(body=left_body), _record(body=right_body))["changes"]["body"]
+        assert body["unified"], (left_body, right_body)
+        assert repr(left_body) in body["unified"]
+        assert repr(right_body) in body["unified"]
+
+
 def test_whitespace_only_json_change_falls_back_to_raw() -> None:
     left = _record(body='{"a":1}')
     right = _record(body='{"a": 1}')
