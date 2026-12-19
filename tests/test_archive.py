@@ -509,3 +509,37 @@ def test_api_archive_routes_are_token_protected() -> None:
     client = TestClient(create_app(token="s3cret"))
     assert client.get("/api/bins/demo/export").status_code == 401
     assert client.post("/api/bins/import", json={}).status_code == 401
+
+
+def test_load_archive_reads_a_share_snapshot(tmp_path) -> None:
+    from hookyard import share
+
+    snapshot = tmp_path / "demo.html"
+    snapshot.write_text(
+        share.render_share("demo", [_record("demo", body="roundtrip")]),
+        encoding="utf-8",
+    )
+    loaded = archive.load_archive(snapshot)
+    assert loaded.bin_id == "demo"
+    assert [record.body for record in loaded.records] == ["roundtrip"]
+
+
+def test_load_archive_reports_html_without_an_embedded_archive(tmp_path) -> None:
+    snapshot = tmp_path / "page.html"
+    snapshot.write_text("<!doctype html><p>not a snapshot</p>", encoding="utf-8")
+    with pytest.raises(archive.ArchiveError, match="no embedded hookyard archive"):
+        archive.load_archive(snapshot)
+
+
+def test_parse_archive_extracts_an_embedded_document_from_text() -> None:
+    from hookyard import share
+
+    loaded = archive.parse_archive(share.render_share("demo", [_record("demo")]))
+    assert loaded.bin_id == "demo"
+    assert len(loaded.records) == 1
+
+
+def test_parse_archive_rejects_a_broken_embedded_document() -> None:
+    broken = '<script type="application/json" id="hookyard-archive">{not json}</script>'
+    with pytest.raises(archive.ArchiveError, match="embedded archive is not valid JSON"):
+        archive.parse_archive(broken)

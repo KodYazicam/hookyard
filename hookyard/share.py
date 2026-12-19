@@ -9,10 +9,13 @@ is written privately and atomically.
 from __future__ import annotations
 
 import html
+import json
 from collections.abc import Iterable
+from dataclasses import replace
 from datetime import datetime, timezone
 from pathlib import Path
 
+from .archive import EMBED_SCRIPT_ID, ArchiveError, export_payload
 from .atomic import write_text_atomic
 from .curl import SENSITIVE_HEADERS
 from .replay import pretty_json
@@ -115,6 +118,38 @@ def _signatures(record: RequestRecord) -> str:
     return f'<p class="signatures">{badges}</p>'
 
 
+def _redacted(records: Iterable[RequestRecord]) -> list[RequestRecord]:
+    """The records a default snapshot shows: credential headers replaced."""
+    return [
+        replace(
+            record,
+            headers={
+                key: REDACTED if str(key).lower() in SENSITIVE_HEADERS else value
+                for key, value in record.headers.items()
+            },
+        )
+        for record in records
+    ]
+
+
+def _archive_block(bin_id: str, records: list[RequestRecord]) -> str:
+    """Embed this snapshot's archive as inert JSON so it can be imported again.
+
+    The document is the same versioned payload as ``hookyard export``, so the
+    existing import validates it unchanged. ``json.dumps`` is ASCII (a lone
+    surrogate stays escaped), and every ``<`` becomes ``\\u003c``: a captured
+    body containing ``</script>`` must not end the data block early.
+    """
+    try:
+        payload = export_payload(bin_id, records)
+    except ArchiveError:
+        # A bin id from a hand-edited data file cannot form an archive; the
+        # snapshot still renders, it is just not importable.
+        return ""
+    data = json.dumps(payload).replace("<", "\\u003c")
+    return f'<script type="application/json" id="{EMBED_SCRIPT_ID}">{data}</script>'
+
+
 def _request(record: RequestRecord, redact: bool) -> str:
     query = f"?{record.query}" if record.query else ""
     return f"""
@@ -154,6 +189,12 @@ def render_share(
     )
     empty = '<p class="muted">This bin has no captured requests.</p>' if not items else ""
     requests = "\n".join(_request(record, redact) for record in items)
+    embedded = _archive_block(bin_id, _redacted(items) if redact else items)
+    reimport = (
+        "It carries its archive: <code>hookyard import</code> reads this file back into a bin."
+        if embedded
+        else ""
+    )
     return f"""<!doctype html>
 <html lang="en">
 <head>
@@ -175,7 +216,9 @@ def render_share(
 {empty}
 {requests}
 </main>
-<footer>Static snapshot from hookyard. Open it anywhere; nothing here runs or phones home.</footer>
+<footer>Static snapshot from hookyard. Open it anywhere; nothing here runs or phones home.
+{reimport}</footer>
+{embedded}
 </body>
 </html>
 """

@@ -220,6 +220,7 @@ hookyard import demo.json --data-file ./other.json
 - Import does not apply retention as a side effect: the next capture, `hookyard prune`, or data-file open enforces `--max-bins` / `--max-age-days`.
 - Export writes through a temporary file and replaces the target atomically, so a failed export leaves no partial archive. The archive is owner-only (`0600`), like the data file.
 - Archives contain captured headers and bodies, which may include live secrets. Handle them like the data file.
+- Import also accepts a share snapshot (`.html`): the archive embedded in it is read back, see below.
 - The running inspector exposes the same documents: `GET /api/bins/{id}/export` returns one archive and `POST /api/bins/import` (with `?rename=true` for a name conflict) inserts it. The UI's **Export** and **Import** buttons use them, so a bin can be moved without touching the data file, even from an in-memory store.
 
 ## Static HTML share snapshots
@@ -235,6 +236,7 @@ hookyard share demo -o demo.html --limit 20           # newest 20 requests only
 - Credential headers (`Authorization`, `Cookie`, API keys) are redacted by default. Bodies and query strings are shown as captured and can still contain secrets, so treat the file like the data file.
 - Every captured value is HTML-escaped, JSON bodies are pretty-printed for reading, and the document is written atomically with owner-only permissions.
 - The running inspector serves the same document from `GET /api/bins/{id}/share` (`redact=false` keeps sensitive headers, `limit=N` shares only the newest N). The UI's **Share** button downloads it.
+- The snapshot embeds the same versioned archive as `hookyard export`, redacted exactly like the page (so a default snapshot never hides a credential that its embedded copy still has). One file reads in a browser and loads back into an inspector: `hookyard import demo.html --data-file ./hookyard.json`, or pick the `.html` in the UI's **Import** dialog. A body containing `</script>` cannot end the data block: every `<` is stored as `\u003c`.
 - `share` needs `--data-file` or `HOOKYARD_DATA_FILE`, like `export`.
 
 ## Token auth
@@ -551,7 +553,7 @@ replay <bin> <request>    re-send one stored request to --to URL (needs
                          --data-file; --allow-remote, --timeout S, --json)
 diff <bin> <left> <right> compare two stored requests (needs --data-file;
                          ids or latest/oldest; --json)
-import PATH [--rename]   import an archive (needs --data-file)
+import PATH [--rename]   import an archive or a share snapshot (needs --data-file)
 prune [--dry-run]        apply retention to a data file (needs --data-file)
 pin <bin> [--unpin]      protect a bin from retention (needs --data-file)
 purge <bin>              remove a bin and its pin (needs --data-file)
