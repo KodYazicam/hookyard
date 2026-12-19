@@ -335,6 +335,7 @@ The UI pre-fills the replay target for a matching request and shows the operatio
 
 - OpenAPI **3.0 and 3.1**, JSON or YAML. YAML is read for `.yaml`/`.yml` paths and needs the optional PyYAML extra (`hookyard[yaml]`).
 - Server precedence: operation → path → root document. Relative server URLs need `--openapi-base-url`.
+- Matching prefers a concrete path over a templated one (`/pets/mine` wins over `/pets/{id}` even when the template is declared first); between templates, the one with fewer parameters wins.
 - `{param}` placeholders use path-parameter examples, defaults, or enums and are URL-encoded. Unknown placeholders stay as `{param}` for you to fill.
 - Example bodies come from `example`/`examples`, or are generated from the schema with local `$ref`s resolved.
 - This only suggests a URL. Replay still runs the SSRF checks above.

@@ -135,15 +135,34 @@ def operations(doc: dict[str, Any], base_url: str | None = None) -> list[Operati
 
 
 def match_operation(found: list[Operation], method: str, path: str) -> Operation | None:
-    """Find the first operation matching a captured method and path."""
+    """Find the most specific operation matching a captured method and path.
+
+    OpenAPI matches concrete paths before their templated counterparts, so
+    ``/pets/mine`` must win over ``/pets/{id}`` even when the template is
+    declared first. Between templates, the one with fewer parameters (and
+    more literal text) is the better match. Ties keep document order.
+    """
     wanted = method.upper()
     actual = path.split("?", 1)[0]
+    best: Operation | None = None
+    best_key: tuple[int, int] | None = None
     for operation in found:
         if operation.method != wanted:
             continue
-        if _path_matches(operation.path, actual):
-            return operation
-    return None
+        if not _path_matches(operation.path, actual):
+            continue
+        key = _specificity(operation.path)
+        if best_key is None or key < best_key:
+            best = operation
+            best_key = key
+    return best
+
+
+def _specificity(template: str) -> tuple[int, int]:
+    """Sort key for a matching path: fewer parameters, then more literals."""
+    parameters = len(_PATH_PARAM_RE.findall(template))
+    literals = len(_PATH_PARAM_RE.sub("", template))
+    return parameters, -literals
 
 
 def _target(
