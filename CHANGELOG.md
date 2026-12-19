@@ -5,6 +5,20 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.12.0] - 2026-12-19
+
+A sharing release. A static HTML snapshot is now round-trip: it embeds the same versioned archive as `hookyard export`, so one file reads in a browser and loads back into an inspector.
+
+Related: [#218 - feat: make share snapshots importable again](https://github.com/KodYazicam/hookyard/pull/218).
+
+### Added
+
+- Share snapshots embed their archive as inert JSON (`<script type="application/json" id="hookyard-archive">`), redacted exactly like the page. `hookyard import demo.html` and the UI's Import dialog (now accepting `.html`) load it back into a bin, and `POST /api/bins/import` accepts the snapshot as text. Every `<` is stored as `\u003c`, so a captured body containing `</script>` cannot end the block early. ([#218](https://github.com/KodYazicam/hookyard/pull/218), closes [#217](https://github.com/KodYazicam/hookyard/issues/217))
+
+### Changed
+
+- The Svix and Stripe test fixtures are built at runtime instead of being hardcoded `whsec_…` literals, which secret scanning flags as a Stripe signing secret. No behavior change. ([#219](https://github.com/KodYazicam/hookyard/pull/219))
+
 ## [1.11.2] - 2026-12-19
 
 A browser-hardening patch. The inspector's pages can no longer be embedded by another site, so its one-click controls cannot be clickjacked.
