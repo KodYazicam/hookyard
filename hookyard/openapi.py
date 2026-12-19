@@ -10,7 +10,7 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
-from urllib.parse import quote, urlsplit, urlunsplit
+from urllib.parse import quote, unquote, urlsplit, urlunsplit
 
 HTTP_METHODS = ("get", "post", "put", "patch", "delete", "head", "options")
 MAX_SCHEMA_DEPTH = 8
@@ -420,7 +420,7 @@ def _example_from_schema(
 
 
 def _resolve(doc: dict[str, Any], node: Any, seen: set[str] | None = None) -> Any:
-    """Resolve a chain of local ``#/...`` references; external ones return None.
+    """Resolve a chain of local ``#`` references; external ones return None.
 
     A reference may point at another reference (JSON Schema allows it and
     generated specs use it), so follow the chain until the value is no longer
@@ -432,17 +432,36 @@ def _resolve(doc: dict[str, Any], node: Any, seen: set[str] | None = None) -> An
         ref = node.get("$ref")
         if not isinstance(ref, str):
             return node
-        if not ref.startswith("#/"):
+        if ref != "#" and not ref.startswith("#/"):
             return None
         if ref in visited:
             return None
         visited.add(ref)
         target: Any = doc
-        for part in ref[2:].split("/"):
-            part = part.replace("~1", "/").replace("~0", "~")
-            if not isinstance(target, dict) or part not in target:
-                return None
-            target = target[part]
+        if ref != "#":
+            for part in ref[2:].split("/"):
+                # The fragment is a URI: percent-decode it first, then undo
+                # the JSON Pointer escapes (~1 is '/', ~0 is '~').
+                part = unquote(part).replace("~1", "/").replace("~0", "~")
+                if isinstance(target, list):
+                    # RFC 6901: an array index is a digit sequence without a
+                    # leading zero (and no sign).
+                    if (
+                        not part.isascii()
+                        or not part.isdigit()
+                        or (len(part) > 1 and part.startswith("0"))
+                    ):
+                        return None
+                    index = int(part)
+                    if index >= len(target):
+                        return None
+                    target = target[index]
+                elif isinstance(target, dict):
+                    if part not in target:
+                        return None
+                    target = target[part]
+                else:
+                    return None
         node = target
     return node
 
