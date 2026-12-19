@@ -358,6 +358,44 @@ def test_unique_bin_id_keeps_names_short() -> None:
     assert archive.unique_bin_id(existing, base) == base[:62] + "-3"
 
 
+def test_import_rename_retries_a_name_taken_meanwhile(monkeypatch) -> None:
+    store = MemoryStore()
+    store.create_bin("demo")
+    real = archive.unique_bin_id
+    calls: list[str] = []
+
+    def racing(existing, base):  # type: ignore[no-untyped-def]
+        calls.append(base)
+        if len(calls) == 1:
+            # Another importer takes the name we are about to choose.
+            store.create_bin("demo-2")
+            return "demo-2"
+        return real(existing, base)
+
+    monkeypatch.setattr(archive, "unique_bin_id", racing)
+    destination = archive.import_archive(
+        store, archive.Archive(bin_id="demo", records=[]), rename=True
+    )
+    assert destination == "demo-3"
+    assert "demo-3" in store.bins()
+
+
+def test_import_without_rename_reports_a_name_taken_meanwhile(monkeypatch) -> None:
+    store = MemoryStore()
+    store.create_bin("demo")
+    real_bins = store.bins
+    calls: list[int] = []
+
+    def stale_first_listing():  # type: ignore[no-untyped-def]
+        calls.append(1)
+        # The first listing is stale: 'demo' appears free, but it is taken.
+        return [] if len(calls) == 1 else real_bins()
+
+    monkeypatch.setattr(store, "bins", stale_first_listing)
+    with pytest.raises(archive.ArchiveError, match="already exists"):
+        archive.import_archive(store, archive.Archive(bin_id="demo", records=[]))
+
+
 def test_export_reports_a_corrupt_data_file(tmp_path, capsys) -> None:
     path = tmp_path / "store.json"
     path.write_text("{oops", encoding="utf-8")
