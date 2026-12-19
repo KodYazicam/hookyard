@@ -240,6 +240,12 @@ def _archive_command(command: str, argv: list[str]) -> int:
         return 2
     try:
         store = JsonFileStore(args.data_file)
+    except (OSError, ValueError) as error:
+        # A data file that cannot be loaded is the same failure every other
+        # command reports with 2; only the archive conflict below is 1.
+        _err(error)
+        return 2
+    try:
         imported = import_archive(store, loaded, rename=args.rename)
     except OSError as error:
         _err(error)
