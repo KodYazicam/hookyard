@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 import threading
 from pathlib import Path
 
@@ -8,6 +9,8 @@ from .atomic import write_text_atomic
 from .store import MemoryStore, RequestRecord, record_from_dict
 
 DiskSignature = tuple[int, int, int]
+# How often a load retries when another writer replaces the file mid-read.
+LOAD_ATTEMPTS = 5
 
 
 class DataFileConflictError(ValueError):
@@ -51,11 +54,36 @@ class JsonFileStore(MemoryStore):
             return None
         return (info.st_ino, info.st_mtime_ns, info.st_size)
 
+    def _read_data_file(self) -> tuple[str, DiskSignature | None]:
+        """Read the data file together with the identity of what was read.
+
+        Reading through one descriptor and fstat()-ing it keeps the text and
+        its signature from the same file even when another writer replaces
+        the path mid-read. If the path already points elsewhere when the read
+        finishes, the text is stale: retry instead of recording the newer
+        file's identity, which would let the next save erase that writer's
+        change. A file that vanished before it could be opened loads as an
+        empty store, like one that never existed.
+        """
+        for _attempt in range(LOAD_ATTEMPTS):
+            try:
+                with self.path.open("rb") as handle:
+                    raw = handle.read()
+                    info = os.fstat(handle.fileno())
+            except FileNotFoundError:
+                if self._disk_signature_now() is None:
+                    return "", None
+                continue
+            signature = (info.st_ino, info.st_mtime_ns, info.st_size)
+            if self._disk_signature_now() == signature:
+                return raw.decode("utf-8"), signature
+        raise ValueError(
+            f"cannot load data file {self.path}: it keeps changing; "
+            "retry when no other writer is active"
+        )
+
     def _load(self) -> None:
-        if not self.path.exists():
-            return
-        text = self.path.read_text(encoding="utf-8")
-        self._disk_signature = self._disk_signature_now()
+        text, self._disk_signature = self._read_data_file()
         if not text.strip():
             return
         try:
@@ -119,15 +147,6 @@ class JsonFileStore(MemoryStore):
         # only while copying the record references: serializing large bodies
         # and the fsync'd write must not block reads or captures.
         with self._write_lock:
-            if self._disk_signature_now() != self._disk_signature:
-                # Another process wrote the file after this store read it.
-                # Its changes are on disk and this snapshot does not have
-                # them: fail loudly instead of silently erasing them.
-                raise DataFileConflictError(
-                    f"data file {self.path} changed on disk since it was loaded; "
-                    "refusing to overwrite it. Restart the inspector to reload "
-                    "the file, or re-run the command."
-                )
             with self._lock:
                 bins = {bin_id: list(records) for bin_id, records in self._bins.items()}
                 pinned = sorted(self._pinned)
@@ -138,10 +157,24 @@ class JsonFileStore(MemoryStore):
                 },
                 "pinned": pinned,
             }
+            # Serialize before checking the file: another process must be
+            # detected for the whole time this snapshot is being prepared, not
+            # just after the last stat. The check stays as close to the write
+            # as possible.
+            text = json.dumps(payload)
+            if self._disk_signature_now() != self._disk_signature:
+                # Another process wrote the file after this store read it.
+                # Its changes are on disk and this snapshot does not have
+                # them: fail loudly instead of silently erasing them.
+                raise DataFileConflictError(
+                    f"data file {self.path} changed on disk since it was loaded; "
+                    "refusing to overwrite it. Restart the inspector to reload "
+                    "the file, or re-run the command."
+                )
             # The helper creates the parent only when there is something to
             # write, keeping read-only commands (export, dry-run) side-effect
             # free, and replaces the file atomically with a private mode.
-            write_text_atomic(self.path, json.dumps(payload))
+            write_text_atomic(self.path, text)
             self._disk_signature = self._disk_signature_now()
 
     def prune(self, now: float | None = None) -> list[str]:
