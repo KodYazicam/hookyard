@@ -418,6 +418,10 @@ def create_app(
             response.headers.setdefault("Cache-Control", "no-store")
             response.headers.setdefault("Referrer-Policy", "no-referrer")
             response.headers.setdefault("X-Content-Type-Options", "nosniff")
+            # The inspector is a full app with one-click mutations (remove a
+            # bin, replay, import): never let another page frame it and steer
+            # clicks into those controls.
+            response.headers.setdefault("X-Frame-Options", "DENY")
         return response
 
     @app.get("/", response_class=HTMLResponse)

@@ -1252,6 +1252,8 @@ def test_sensitive_responses_are_not_cacheable() -> None:
         assert response.headers["cache-control"] == "no-store"
         assert response.headers["referrer-policy"] == "no-referrer"
         assert response.headers["x-content-type-options"] == "nosniff"
+        # A full app with one-click mutations must never be framed.
+        assert response.headers["x-frame-options"] == "DENY"
 
 
 def test_static_assets_keep_their_caching() -> None:
@@ -1259,6 +1261,7 @@ def test_static_assets_keep_their_caching() -> None:
     response = client.get("/static/app.css")
     assert response.status_code == 200
     assert "cache-control" not in response.headers
+    assert "x-frame-options" not in response.headers
 
 
 def test_auth_cookie_is_secure_only_over_https() -> None:
