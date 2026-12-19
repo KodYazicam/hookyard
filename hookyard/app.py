@@ -16,6 +16,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
+from starlette.types import Message, Receive, Scope, Send
 
 from . import __version__
 from .archive import ARCHIVE_VERSION, ArchiveError, export_payload, import_archive, parse_archive
@@ -45,6 +46,10 @@ HTTP_METHOD_RE = re.compile(r"^[!#$%&'*+\-.^_`|~0-9A-Za-z]{1,32}$")
 # DNS-rebinding name.
 TRUSTED_HOST_SUFFIXES = (".localhost", ".local", ".internal")
 MAX_BODY = 1_000_000
+# FastAPI reads and JSON-parses the whole body of the JSON API routes before a
+# handler runs, so a single request could otherwise exhaust memory. The catch
+# route is exempt: it streams its body and stops at MAX_BODY itself.
+MAX_API_BODY = 16_000_000
 MAX_CURL_TARGET = 4096
 DEFAULT_LIMIT = 100
 MAX_LIMIT = 500
@@ -283,6 +288,82 @@ def _token_ok(request: Request, token: str | None) -> bool:
     return _token_eq(cookie, token)
 
 
+async def _send_too_large(send: Send) -> None:
+    body = b'{"error": "request body too large"}'
+    await send(
+        {
+            "type": "http.response.start",
+            "status": 413,
+            "headers": [
+                (b"content-type", b"application/json"),
+                (b"content-length", str(len(body)).encode("ascii")),
+            ],
+        }
+    )
+    await send({"type": "http.response.body", "body": body})
+
+
+class BodyLimitMiddleware:
+    """Bound an HTTP request body before FastAPI buffers it.
+
+    The ``Content-Length`` header is only an early hint: a chunked request has
+    none, so the body is counted while it is read. Up to ``max_body`` bytes are
+    kept and replayed downstream, so later readers still see the whole body;
+    past the cap the request is answered ``413`` and nothing is buffered beyond
+    it. ``exempt_prefixes`` are routes that enforce their own limit.
+    """
+
+    def __init__(
+        self,
+        app: Any,
+        max_body: int,
+        exempt_prefixes: tuple[str, ...] = (),
+    ) -> None:
+        self.app = app
+        self.max_body = max_body
+        self.exempt_prefixes = exempt_prefixes
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http" or scope["path"].startswith(self.exempt_prefixes):
+            await self.app(scope, receive, send)
+            return
+        for name, value in scope["headers"]:
+            if name == b"content-length":
+                try:
+                    declared = int(value)
+                except ValueError:
+                    break
+                if declared > self.max_body:
+                    await _send_too_large(send)
+                    return
+                break
+        chunks: list[bytes] = []
+        total = 0
+        while True:
+            message = await receive()
+            if message["type"] == "http.disconnect":
+                return
+            chunk = message.get("body", b"")
+            total += len(chunk)
+            if total > self.max_body:
+                await _send_too_large(send)
+                return
+            chunks.append(chunk)
+            if not message.get("more_body", False):
+                break
+        body = b"".join(chunks)
+        replayed = False
+
+        async def replay() -> Message:
+            nonlocal replayed
+            if replayed:
+                return await receive()
+            replayed = True
+            return {"type": "http.request", "body": body, "more_body": False}
+
+        await self.app(scope, replay, send)
+
+
 def create_app(
     store: MemoryStore | None = None,
     secrets: dict[str, str] | None = None,
@@ -357,6 +438,11 @@ def create_app(
 
     if STATIC.exists():
         app.mount("/static", StaticFiles(directory=STATIC), name="static")
+
+    # Registered before the HTTP middlewares below so it runs inside them:
+    # an unauthorized or foreign-host request is refused without its body
+    # being read. /b/ streams its own body and enforces MAX_BODY.
+    app.add_middleware(BodyLimitMiddleware, max_body=MAX_API_BODY, exempt_prefixes=("/b/",))
 
     @app.middleware("http")
     async def auth_gate(request: Request, call_next):  # type: ignore[no-untyped-def]
