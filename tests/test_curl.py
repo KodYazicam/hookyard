@@ -124,3 +124,22 @@ def test_curl_command_keeps_a_header_on_one_line() -> None:
     parts = shlex.split(curl_command(_record("", headers)))
     values = [parts[index + 1] for index, part in enumerate(parts) if part == "-H"]
     assert values == ["x-test: 1  x-evil: injected", "x-nul: a b"]
+
+
+def test_curl_command_nul_body_never_starts_the_format_with_a_dash() -> None:
+    # Some printfs parse a format starting with "-" as options (dash:
+    # "Illegal option -a") and write nothing, which would pipe an empty body.
+    command = curl_command(_record("-\x00b"), DEFAULT_TARGET)
+    assert command.startswith("printf '\\055")
+
+
+@pytest.mark.skipif(shutil.which("sh") is None, reason="needs a POSIX shell")
+def test_curl_command_dash_leading_nul_body_survives_posix_sh() -> None:
+    body = "-abc\x00def"
+    prefix, separator, rest = curl_command(_record(body), DEFAULT_TARGET).partition(" | ")
+    assert separator
+    assert rest.startswith("curl ")
+    # /bin/sh is dash on Debian, whose printf rejects a leading "-" in the
+    # format; the body must still arrive byte for byte.
+    out = subprocess.run(["sh", "-c", prefix], capture_output=True, check=True).stdout
+    assert out == body.encode("utf-8")

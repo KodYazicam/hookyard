@@ -72,9 +72,14 @@ def _printf_format(data: bytes) -> str:
     then reproduces the exact bytes whatever the terminal encoding is.
     """
     pieces: list[str] = []
-    for byte in data:
+    for index, byte in enumerate(data):
         char = chr(byte)
-        if char == "'":
+        if index == 0 and char == "-":
+            # Some printfs parse a format starting with "-" as options
+            # (dash: "Illegal option -a") and write nothing, so the leading
+            # dash becomes its octal escape and the format starts with "\\".
+            pieces.append(f"\\{byte:03o}")
+        elif char == "'":
             pieces.append("'\\''")
         elif char == "\\":
             pieces.append("\\\\")
