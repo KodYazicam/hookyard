@@ -2130,6 +2130,38 @@ def test_oversized_body_is_rejected_without_storing(monkeypatch) -> None:
     assert client.post("/b/big", content=b"x" * 16).status_code == 200
 
 
+def test_api_body_is_rejected_before_it_is_buffered(monkeypatch) -> None:
+    monkeypatch.setattr("hookyard.app.MAX_API_BODY", 64)
+    client = TestClient(create_app())
+    too_large = client.post(
+        "/api/bins/import",
+        content=b"x" * 65,
+        headers={"content-type": "application/json"},
+    )
+    assert too_large.status_code == 413
+    assert too_large.json() == {"error": "request body too large"}
+
+    # A chunked request has no Content-Length: the body is counted while read.
+    def chunks():
+        yield b"x" * 40
+        yield b"x" * 40
+
+    chunked = client.post(
+        "/api/bins/import",
+        content=chunks(),
+        headers={"content-type": "application/json"},
+    )
+    assert chunked.status_code == 413
+
+    # Exactly at the cap still reaches the handler, which rejects the payload.
+    at_cap = client.post(
+        "/api/bins/import",
+        content=b'{"x":"' + b"a" * 56 + b'"}',
+        headers={"content-type": "application/json"},
+    )
+    assert at_cap.status_code == 400
+
+
 def test_capture_does_not_rewrite_the_data_file_for_an_existing_bin(tmp_path, monkeypatch) -> None:
     path = tmp_path / "store.json"
     store = JsonFileStore(path)

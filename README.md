@@ -108,7 +108,7 @@ Then:
 4. Send a test event. It appears live (WebSocket). Click a row for headers + pretty JSON.
 5. Replay to `http://127.0.0.1:3000/webhook` (localhost / RFC1918 only by default)
 
-Bodies larger than 1 MB are rejected (`413`). Bin ids must match `[A-Za-z0-9._-]{1,64}` and cannot be `.` or `..` (a client removes those dot segments from the URL).
+Bodies larger than 1 MB are rejected (`413`). API request bodies (JSON import and replay payloads) are capped at 16 MB and answered `413` past it, so one request cannot exhaust the inspector's memory. Bin ids must match `[A-Za-z0-9._-]{1,64}` and cannot be `.` or `..` (a client removes those dot segments from the URL).
 
 ## Bins and URLs
 
@@ -684,6 +684,7 @@ Full policy: [SECURITY.md](./SECURITY.md).
 | `changed on disk since it was loaded` | Another process wrote the data file (a second inspector, `hookyard pin/import/prune`, or an MCP archive tool) while this inspector was running. The inspector refuses to overwrite that change: restart it to reload the file, and stop it before running offline commands that write the same file. |
 | Old bins disappeared | Retention is active. Raise `--max-bins` / `--max-age-days` or remove them. |
 | `body too large` | Payload > 1 MB. |
+| `request body too large` | An API request body exceeded 16 MB (`413`). |
 
 ## FAQ
 
