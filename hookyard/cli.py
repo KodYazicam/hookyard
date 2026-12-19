@@ -1010,6 +1010,8 @@ def main(argv: list[str] | None = None) -> int:
     if openapi_base_url:
         try:
             base_parts = urlsplit(openapi_base_url)
+            # urlsplit() accepts a non-numeric port; only .port raises.
+            _ = base_parts.port
         except ValueError:
             base_parts = None
         if (
