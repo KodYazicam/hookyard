@@ -5,6 +5,16 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.12.2] - 2026-12-19
+
+A tool-error patch. An MCP argument that UTF-8 cannot encode is named in a normal error instead of escaping as a codec traceback.
+
+Related: [#225 - fix: report unencodable MCP arguments instead of crashing](https://github.com/KodYazicam/hookyard/pull/225).
+
+### Fixed
+
+- `hookyard mcp` tools report a bin id, request id, filter, or target that UTF-8 cannot encode (a lone surrogate from JSON text) as `… is not valid UTF-8 text` instead of raising `UnicodeEncodeError` from `urllib.parse.quote`. ([#225](https://github.com/KodYazicam/hookyard/pull/225), closes [#224](https://github.com/KodYazicam/hookyard/issues/224))
+
 ## [1.12.1] - 2026-12-19
 
 A capture-safety patch. An acknowledged webhook is no longer discarded by retention, and `hookyard tail` reports an unencodable filter instead of tracing back.

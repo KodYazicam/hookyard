@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "hookyard"
-version = "1.12.1"
+version = "1.12.2"
 description = "Local webhook inspector. Catch, inspect, verify, and replay HTTP callbacks."
 readme = "README.md"
 license = "Apache-2.0"
