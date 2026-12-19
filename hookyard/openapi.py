@@ -452,7 +452,12 @@ def _resolve(doc: dict[str, Any], node: Any, seen: set[str] | None = None) -> An
                         or (len(part) > 1 and part.startswith("0"))
                     ):
                         return None
-                    index = int(part)
+                    try:
+                        index = int(part)
+                    except ValueError:
+                        # CPython refuses to convert more than 4300 digits,
+                        # and an index that long addresses nothing anyway.
+                        return None
                     if index >= len(target):
                         return None
                     target = target[index]

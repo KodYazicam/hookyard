@@ -514,6 +514,7 @@ def test_resolve_follows_every_valid_pointer_form() -> None:
         "#/components/schemas/Foo/oneOf/1",  # out of range
         "#/components/schemas/Foo/oneOf/-",  # "-" indexes nothing
         "#/components/schemas/Foo/oneOf/x",  # not a number
+        "#/components/schemas/Foo/oneOf/" + "1" * 5000,  # too many digits for int()
         "#/missing",
         "other.json#/a",  # external
     ):
