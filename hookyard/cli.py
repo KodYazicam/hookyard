@@ -220,7 +220,8 @@ def _archive_command(command: str, argv: list[str]) -> int:
         if args.bin not in store.bins():
             _err(f"bin {args.bin!r} not found in {args.data_file}")
             return 1
-        records = store.list(args.bin, limit=store.limit)
+        count, _ = store.stats(args.bin)
+        records = store.list(args.bin, limit=count)
         try:
             write_archive(args.output, args.bin, records)
         except ArchiveError as error:
@@ -299,7 +300,8 @@ def _share_command(argv: list[str]) -> int:
     if args.bin not in store.bins():
         _err(f"bin {args.bin!r} not found in {args.data_file}")
         return 1
-    limit = store.limit if args.limit is None else min(args.limit, store.limit)
+    count, _ = store.stats(args.bin)
+    limit = count if args.limit is None else min(args.limit, count)
     records = store.list(args.bin, limit=limit)
     try:
         write_share(args.output, args.bin, records, redact=not args.include_sensitive)
@@ -425,7 +427,8 @@ def _resolve_request(store: MemoryStore, bin_id: str, spec: str) -> RequestRecor
     record = store.get(bin_id, spec)
     if record is not None or spec not in {"latest", "oldest"}:
         return record
-    rows = store.list(bin_id, limit=store.limit)
+    count, _ = store.stats(bin_id)
+    rows = store.list(bin_id, limit=count)
     if not rows:
         return None
     # Do not assume file order: pick by capture time.
@@ -515,7 +518,7 @@ def _list_command(argv: list[str]) -> int:
         return 1
     records = store.list(
         args.bin,
-        limit=min(args.limit, store.limit),
+        limit=args.limit,
         q=args.q,
         method=args.method,
     )

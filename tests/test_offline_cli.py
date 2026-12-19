@@ -130,6 +130,26 @@ def test_cli_list_shows_the_newest_requests_of_one_bin(tmp_path, capsys) -> None
     assert "newer body" not in out
 
 
+def test_cli_reads_a_bin_past_the_capture_limit(tmp_path, capsys) -> None:
+    path = tmp_path / "store.json"
+    records = []
+    for index in range(600):
+        record = replace(_record(path=f"/r{index}", body=str(index)), created_at=float(index))
+        records.append(record.to_dict())
+    # A data file may hold more records than the 500-record capture cap; a
+    # read must not silently shorten the bin to the cap.
+    path.write_text(json.dumps({"bins": {"demo": records}}), encoding="utf-8")
+
+    output = tmp_path / "demo.json"
+    assert cli_main(["export", "demo", "--data-file", str(path), "-o", str(output)]) == 0
+    exported = json.loads(output.read_text(encoding="utf-8"))
+    assert len(exported["requests"]) == 600
+    capsys.readouterr()
+
+    assert cli_main(["list", "demo", "--data-file", str(path), "--limit", "1000", "--json"]) == 0
+    assert len(json.loads(capsys.readouterr().out)["requests"]) == 600
+
+
 def test_cli_list_filters_by_text_and_method(tmp_path, capsys) -> None:
     path = tmp_path / "store.json"
     store = JsonFileStore(path)
@@ -299,6 +319,27 @@ def test_cli_replay_latest_and_oldest_pick_by_time(tmp_path, capsys) -> None:
         assert cli_main(["replay", "demo", "oldest", "--to", target, "--data-file", str(path)]) == 0
 
         assert [entry["body"] for entry in captured] == ["newest", "oldest"]
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def test_cli_replay_latest_reads_past_the_capture_limit(tmp_path, capsys) -> None:
+    captured: list[dict[str, object]] = []
+    server = _serve(captured)
+    try:
+        path = tmp_path / "store.json"
+        records = []
+        for index in range(600):
+            record = replace(_record(body=str(index)), created_at=float(index))
+            records.append(record.to_dict())
+        # The newest record is last in file order, past the capture cap.
+        path.write_text(json.dumps({"bins": {"demo": records}}), encoding="utf-8")
+        target = f"http://127.0.0.1:{server.server_port}/"
+
+        assert cli_main(["replay", "demo", "latest", "--to", target, "--data-file", str(path)]) == 0
+
+        assert captured[0]["body"] == "599"
     finally:
         server.shutdown()
         server.server_close()
