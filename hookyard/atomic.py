@@ -11,6 +11,7 @@ from __future__ import annotations
 import contextlib
 import os
 import tempfile
+from collections.abc import Callable
 from pathlib import Path
 
 PRIVATE_FILE_MODE = 0o600
@@ -22,6 +23,7 @@ def write_text_atomic(
     *,
     encoding: str = "utf-8",
     create_parents: bool = True,
+    before_replace: Callable[[], None] | None = None,
 ) -> tuple[int, int, int]:
     """Write ``text`` to ``path`` privately and atomically.
 
@@ -29,6 +31,12 @@ def write_text_atomic(
     0600), so a predictable name cannot be pre-created as a symlink to an
     unrelated file. It is flushed and fsynced before the replace, and the
     target directory is fsynced afterwards on a best-effort basis.
+
+    ``before_replace`` runs with the finished temporary file in place and the
+    target still untouched: a caller that must confirm the target did not
+    change (see JsonFileStore) checks there instead of before the write, so
+    the window between the check and the rename is one syscall. Raising
+    leaves the target as it was and removes the temporary file.
 
     Returns the ``(inode, mtime_ns, size)`` identity of the installed file,
     captured from the temporary descriptor before the rename: stat-ing the
@@ -55,6 +63,8 @@ def write_text_atomic(
             handle.flush()
             os.fsync(handle.fileno())
             info = os.fstat(handle.fileno())
+        if before_replace is not None:
+            before_replace()
         os.replace(temporary, target)
         _fsync_directory(target.parent)
     except BaseException:

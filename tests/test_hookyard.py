@@ -1731,6 +1731,35 @@ def test_a_save_checks_the_file_after_serializing(tmp_path, monkeypatch) -> None
     assert JsonFileStore(path).pinned_bins() == ["demo"]
 
 
+def test_a_save_checks_the_file_after_writing_the_temporary_file(tmp_path, monkeypatch) -> None:
+    from hookyard import persist
+
+    path = tmp_path / "store.json"
+    store = JsonFileStore(path)
+    store.create_bin("demo")
+
+    other = JsonFileStore(path)
+    real_write = persist.write_text_atomic
+    triggered = False
+
+    def competing_write(target, text, **kwargs):  # type: ignore[no-untyped-def]
+        nonlocal triggered
+        if not triggered:
+            triggered = True
+            # Another process saves while this one already holds its
+            # serialized snapshot and writes the temporary copy.
+            other.pin("demo")
+        return real_write(target, text, **kwargs)
+
+    monkeypatch.setattr(persist, "write_text_atomic", competing_write)
+    with pytest.raises(DataFileConflictError):
+        store.add(new_record("demo", "POST", "/hook", "", {}, "{}", "127.0.0.1"))
+
+    # The competing save survives and the failed save left no temporary file.
+    assert JsonFileStore(path).pinned_bins() == ["demo"]
+    assert sorted(item.name for item in tmp_path.iterdir()) == ["store.json"]
+
+
 def test_a_data_file_that_keeps_changing_is_reported(tmp_path, monkeypatch) -> None:
     from hookyard.atomic import write_text_atomic
 
