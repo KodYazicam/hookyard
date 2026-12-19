@@ -2442,6 +2442,9 @@ def test_cli_rejects_a_malformed_openapi_base_url(tmp_path, capsys, monkeypatch)
     spec.write_text(json.dumps({"openapi": "3.1.0", "paths": {}}), encoding="utf-8")
     assert cli_main(["--openapi", str(spec), "--openapi-base-url", "http://[::1"]) == 2
     assert "openapi-base-url" in capsys.readouterr().err
+    # urlsplit() accepts this; only parsing the port rejects it.
+    assert cli_main(["--openapi", str(spec), "--openapi-base-url", "http://h:notaport"]) == 2
+    assert "openapi-base-url" in capsys.readouterr().err
 
 
 def _surrogate_record(bin_id: str, body: str):
