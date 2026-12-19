@@ -5,6 +5,18 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.10.2] - 2026-12-19
+
+An OpenAPI matching patch. A concrete path now wins over a templated one, and local `$ref` chains are followed again, so a suggested replay target and example body belong to the operation that actually handled the capture.
+
+Related: [#208 - fix: prefer the most specific OpenAPI path when matching captures](https://github.com/KodYazicam/hookyard/pull/208), [#210 - fix: follow chained local OpenAPI references](https://github.com/KodYazicam/hookyard/pull/210).
+
+### Fixed
+
+- `match_operation` returned the first operation whose template matched, so a spec that declared `/pets/{id}` before `/pets/mine` suggested the wrong replay target and operation id for `/pets/mine`. OpenAPI matches concrete paths before templated ones; between templates, the operation with fewer parameters (then more literal text) now wins, and ties keep document order. ([#208](https://github.com/KodYazicam/hookyard/pull/208), closes [#207](https://github.com/KodYazicam/hookyard/issues/207))
+
+- A local `$ref` that pointed at another reference left path placeholders unfilled and dropped example bodies, because `_resolve` followed exactly one hop. The chain is now followed with cycle detection, and external references are still refused. ([#210](https://github.com/KodYazicam/hookyard/pull/210), closes [#209](https://github.com/KodYazicam/hookyard/issues/209))
+
 ## [1.10.1] - 2026-12-18
 
 A response-hardening patch. Captured payloads and token-bearing pages are no longer cacheable, the UI stops leaking a `?token=` URL through `Referer`, and the auth cookie is marked `Secure` when the inspector is reached over HTTPS.
