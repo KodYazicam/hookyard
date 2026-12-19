@@ -5,6 +5,16 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.11.1] - 2026-12-19
+
+A data-file safety patch. A stale in-memory snapshot no longer erases a change another process made to the same data file: the inspector, the offline commands, and the MCP archive tools now fail loudly instead of silently losing the other writer's work.
+
+Related: [#214 - fix: refuse to overwrite a data file changed by another writer](https://github.com/KodYazicam/hookyard/pull/214).
+
+### Fixed
+
+- The inspector rewrites the whole data file on every capture from its in-memory snapshot, so any other writer - a second inspector, `hookyard pin/import/prune/purge`, or an MCP archive tool pointed at the same `HOOKYARD_DATA_FILE` - was silently erased by the next save. `JsonFileStore` now records the on-disk identity (inode, `mtime_ns`, size) of the file it last read or wrote and refuses to save when it changed: the API answers a JSON `500` (reads keep working), and restarting the inspector reloads the file. Offline commands print the message and exit non-zero. The new `DataFileConflictError` is a `ValueError`, so existing error handling still catches it. ([#214](https://github.com/KodYazicam/hookyard/pull/214), closes [#213](https://github.com/KodYazicam/hookyard/issues/213))
+
 ## [1.11.0] - 2026-12-19
 
 A Host-header hardening release. Without a token, the UI, API, and live feed now refuse public hostnames, so a DNS-rebinding page can no longer read captured webhooks. A new `--allow-host` explicitly trusts a tunnel or reverse-proxy domain.
