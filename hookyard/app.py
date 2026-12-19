@@ -459,6 +459,10 @@ def create_app(
             loaded = parse_archive(payload)
             # A persisting store rewrites and fsyncs the whole data file.
             destination = await run_in_threadpool(import_archive, store, loaded, rename=rename)
+        except DataFileConflictError:
+            # The inspector cannot save, which is the same JSON 500 as every
+            # other route: the ValueError below would answer it as a 400.
+            raise
         except (ArchiveError, ValueError) as error:
             return SafeJSONResponse({"error": str(error)}, status_code=400)
         return SafeJSONResponse(
