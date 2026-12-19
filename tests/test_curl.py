@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import shlex
+import shutil
+import subprocess
 
 import pytest
 
@@ -94,3 +96,31 @@ def test_curl_command_omits_empty_body_and_keeps_the_method() -> None:
 def test_curl_command_requires_a_target() -> None:
     with pytest.raises(ValueError, match="target"):
         curl_command(_record(), "  ")
+
+
+def test_curl_command_pipes_a_nul_body() -> None:
+    # No shell can pass NUL in an argument, so the body goes through stdin.
+    command = curl_command(_record("a\x00b"), DEFAULT_TARGET)
+    assert command.startswith("printf '")
+    assert "\x00" not in command
+    assert "--data-binary @-" in command
+    assert "--data-raw" not in command
+
+
+@pytest.mark.skipif(shutil.which("bash") is None, reason="needs a POSIX shell")
+def test_curl_command_nul_body_reproduces_the_exact_bytes() -> None:
+    body = "a\x00b é \\ 100% 'q'"
+    prefix, separator, rest = curl_command(_record(body), DEFAULT_TARGET).partition(" | ")
+    assert separator
+    assert rest.startswith("curl ")
+    out = subprocess.run(["bash", "-c", prefix], capture_output=True, check=True).stdout
+    assert out == body.encode("utf-8")
+
+
+def test_curl_command_keeps_a_header_on_one_line() -> None:
+    # A value from an imported archive must not smuggle a second header into
+    # the pasted command, and NUL can never be in an argument.
+    headers = {"x-test": "1\r\nx-evil: injected", "x-nul": "a\x00b"}
+    parts = shlex.split(curl_command(_record("", headers)))
+    values = [parts[index + 1] for index, part in enumerate(parts) if part == "-H"]
+    assert values == ["x-test: 1  x-evil: injected", "x-nul: a b"]
