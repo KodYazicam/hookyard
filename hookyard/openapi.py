@@ -395,25 +395,31 @@ def _example_from_schema(
 
 
 def _resolve(doc: dict[str, Any], node: Any, seen: set[str] | None = None) -> Any:
-    """Resolve a local ``#/...`` reference; external references return None."""
-    if not isinstance(node, dict):
-        return node
-    ref = node.get("$ref")
-    if not isinstance(ref, str):
-        return node
-    if not ref.startswith("#/"):
-        return None
-    if seen is not None:
-        if ref in seen:
+    """Resolve a chain of local ``#/...`` references; external ones return None.
+
+    A reference may point at another reference (JSON Schema allows it and
+    generated specs use it), so follow the chain until the value is no longer
+    a Reference Object. ``seen`` detects a cycle and is shared with the
+    caller, so a recursive schema still stops.
+    """
+    visited = seen if seen is not None else set()
+    while isinstance(node, dict):
+        ref = node.get("$ref")
+        if not isinstance(ref, str):
+            return node
+        if not ref.startswith("#/"):
             return None
-        seen.add(ref)
-    target: Any = doc
-    for part in ref[2:].split("/"):
-        part = part.replace("~1", "/").replace("~0", "~")
-        if not isinstance(target, dict) or part not in target:
+        if ref in visited:
             return None
-        target = target[part]
-    return target
+        visited.add(ref)
+        target: Any = doc
+        for part in ref[2:].split("/"):
+            part = part.replace("~1", "/").replace("~0", "~")
+            if not isinstance(target, dict) or part not in target:
+                return None
+            target = target[part]
+        node = target
+    return node
 
 
 def _resolve_path_item(doc: dict[str, Any], item: Any) -> Any:

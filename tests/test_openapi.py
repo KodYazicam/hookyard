@@ -10,6 +10,7 @@ from hookyard.app import create_app
 from hookyard.cli import build_parser
 from hookyard.openapi import (
     _example_from_schema,
+    _resolve,
     load_spec,
     match_operation,
     operations,
@@ -412,6 +413,52 @@ def test_match_operation_keeps_document_order_on_a_tie() -> None:
     found = operations(doc)
     # Equal parameter count and literal length: the first declaration wins.
     assert match_operation(found, "get", "/y/x").operation_id == "first"
+
+
+def test_operations_follow_chained_local_refs() -> None:
+    doc = {
+        "openapi": "3.1.0",
+        "servers": [{"url": "http://127.0.0.1:3000"}],
+        "paths": {
+            "/pets/{id}": {
+                "post": {
+                    "operationId": "updatePet",
+                    "parameters": [{"$ref": "#/components/parameters/A"}],
+                    "requestBody": {"$ref": "#/components/requestBodies/UpdatePet"},
+                }
+            }
+        },
+        "components": {
+            "parameters": {
+                "A": {"$ref": "#/components/parameters/B"},
+                "B": {
+                    "name": "id",
+                    "in": "path",
+                    "schema": {"type": "integer", "example": 7},
+                },
+            },
+            "requestBodies": {
+                "UpdatePet": {"$ref": "#/components/requestBodies/RealBody"},
+                "RealBody": {
+                    "content": {"application/json": {"schema": {"$ref": "#/components/schemas/A"}}}
+                },
+            },
+            "schemas": {
+                "A": {"$ref": "#/components/schemas/B"},
+                "B": {"type": "object", "properties": {"name": {"type": "string"}}},
+            },
+        },
+    }
+    operation = operations(doc)[0]
+    assert operation.target == "http://127.0.0.1:3000/pets/7"
+    assert json.loads(operation.body or "{}") == {"name": "string"}
+
+
+def test_chained_refs_stop_on_a_cycle() -> None:
+    doc = {"a": {"$ref": "#/b"}, "b": {"$ref": "#/a"}}
+    assert _resolve(doc, {"$ref": "#/a"}) is None
+    # A chain that ends in a plain value is returned as is.
+    assert _resolve({"a": {"$ref": "#/b"}, "b": 5}, {"$ref": "#/a"}) == 5
 
 
 def test_openapi_endpoint_matches_and_reports_misses() -> None:
