@@ -494,6 +494,32 @@ def test_chained_refs_stop_on_a_cycle() -> None:
     assert _resolve({"a": {"$ref": "#/b"}, "b": 5}, {"$ref": "#/a"}) == 5
 
 
+def test_resolve_follows_every_valid_pointer_form() -> None:
+    doc = {
+        "components": {"schemas": {"Foo": {"oneOf": [{"type": "string"}]}}},
+        "Foo Bar": 42,
+        "slash/name": 1,
+        "tilde~name": 2,
+    }
+    # Array indices, percent-encoded tokens, and the document root are valid
+    # JSON Pointers (RFC 6901 in its URI fragment form).
+    assert _resolve(doc, {"$ref": "#/components/schemas/Foo/oneOf/0"}) == {"type": "string"}
+    assert _resolve(doc, {"$ref": "#/Foo%20Bar"}) == 42
+    assert _resolve(doc, {"$ref": "#/slash~1name"}) == 1
+    assert _resolve(doc, {"$ref": "#/tilde~0name"}) == 2
+    assert _resolve(doc, {"$ref": "#"}) is doc
+    # Invalid pointers stay unresolved.
+    for ref in (
+        "#/components/schemas/Foo/oneOf/01",  # leading zero
+        "#/components/schemas/Foo/oneOf/1",  # out of range
+        "#/components/schemas/Foo/oneOf/-",  # "-" indexes nothing
+        "#/components/schemas/Foo/oneOf/x",  # not a number
+        "#/missing",
+        "other.json#/a",  # external
+    ):
+        assert _resolve(doc, {"$ref": ref}) is None, ref
+
+
 def test_openapi_endpoint_matches_and_reports_misses() -> None:
     client = TestClient(create_app(openapi_spec=spec()))
     created = client.post("/b/hooks/webhooks/stripe", content=b'{"ok":true}').json()
