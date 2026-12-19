@@ -5,6 +5,8 @@ import http.client
 import io
 import json
 import threading
+from collections.abc import Callable
+from functools import partial
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.error import HTTPError
 
@@ -485,6 +487,34 @@ def test_list_replay_audit_clamps_the_limit(monkeypatch: pytest.MonkeyPatch) -> 
     mcp.list_replay_audit(0)
     mcp.list_replay_audit(9_999)
     assert calls == ["/api/replay-audit?limit=1", "/api/replay-audit?limit=200"]
+
+
+@pytest.mark.parametrize(
+    ("call", "label"),
+    [
+        (partial(mcp.list_requests, "de\ud800mo"), "bin id"),
+        (partial(mcp.list_requests, "demo", q="\ud800"), "q"),
+        (partial(mcp.list_requests, "demo", method="\ud800"), "method"),
+        (partial(mcp.get_request, "demo", "re\ud800q"), "request id"),
+        (partial(mcp.diff_requests, "demo", "\ud800", "ok"), "left request id"),
+        (partial(mcp.diff_requests, "demo", "ok", "\ud800"), "right request id"),
+        (partial(mcp.pin_bin, "de\ud800mo"), "bin id"),
+        (partial(mcp.purge_bin, "de\ud800mo"), "bin id"),
+        (partial(mcp.suggest_replay, "demo", "re\ud800q"), "request id"),
+        (partial(mcp.export_curl, "demo", "abc", "http://127.0.0.1:1/\ud800"), "target"),
+    ],
+)
+def test_unencodable_arguments_are_reported(
+    call: Callable[[], object], label: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # A tool argument is JSON text and can carry a lone surrogate: quote()
+    # would raise a codec error instead of a normal tool error.
+    monkeypatch.setattr(mcp, "_get", lambda path: pytest.fail("must not call the API"))
+    monkeypatch.setattr(
+        mcp, "_request", lambda *args, **kwargs: pytest.fail("must not call the API")
+    )
+    with pytest.raises(RuntimeError, match=f"{label} is not valid UTF-8 text"):
+        call()
 
 
 def _seed_store(path) -> JsonFileStore:
