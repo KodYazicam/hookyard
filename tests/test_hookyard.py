@@ -1772,6 +1772,18 @@ def test_api_reports_a_data_file_conflict(tmp_path) -> None:
     # Reads still answer from memory while the operator restarts.
     assert client.get("/api/bins").status_code == 200
 
+    # The import route answers the same 500, not a 400: the request is fine,
+    # the inspector just cannot save it.
+    archive = {
+        "format": "hookyard-bin",
+        "version": 1,
+        "bin": "later",
+        "requests": [],
+    }
+    res = client.post("/api/bins/import", json=archive)
+    assert res.status_code == 500
+    assert "changed on disk" in res.json()["error"]
+
 
 def test_capture_does_not_block_the_event_loop_on_a_slow_store() -> None:
     class SlowStore(MemoryStore):
