@@ -5,6 +5,8 @@ hookyard is a **local** webhook inspector. The catch URL `/b/{bin}` is intention
 ## Safe defaults
 
 - Bind: `127.0.0.1`
+- Without `--token`, the UI, `/api`, and `/ws` only accept a local `Host` (localhost, a single-label or private-use name, or an IP literal) or an explicitly trusted `--allow-host` hostname. A DNS-rebinding page keeps its own hostname in `Host`, so it cannot read captured webhooks.
+- Every non-static response is `Cache-Control: no-store`, `Referrer-Policy: no-referrer`, `X-Content-Type-Options: nosniff`, and `X-Frame-Options: DENY`: a captured payload is not cached, a `?token=` URL does not leak through `Referer`, and the UI cannot be framed and clickjacked.
 - The live WebSocket feed accepts only a browser `Origin` matching `Host` (or `X-Forwarded-Host`); clients without an `Origin` header still connect. The access log redacts `?token=` values, so the UI secret is not written to the terminal or a log file.
 - Replay: loopback + RFC1918 only, after **DNS resolution**. `172.16/12` is private; `172.32/8` is not. Link-local and cloud metadata IPs stay blocked even with `--allow-remote-replay`. Every redirect target is re-validated with the same checks before it is followed.
 - Discord Interactions PING (`type: 1`) is ACKed only when a Discord public key is configured **and** Ed25519 verifies.
