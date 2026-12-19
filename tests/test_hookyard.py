@@ -1680,6 +1680,74 @@ def test_a_file_created_by_another_writer_is_not_overwritten(tmp_path) -> None:
     assert JsonFileStore(path).bins() == ["theirs"]
 
 
+def test_a_load_records_the_identity_of_what_it_read(tmp_path, monkeypatch) -> None:
+    from hookyard.atomic import write_text_atomic
+
+    path = tmp_path / "store.json"
+    write_text_atomic(path, json.dumps({"bins": {"demo": []}}))
+
+    real = JsonFileStore._disk_signature_now
+    wrote = False
+
+    def racing(self):  # type: ignore[no-untyped-def]
+        nonlocal wrote
+        if not wrote:
+            wrote = True
+            # Another writer replaces the file between the read and the stat
+            # that identifies it.
+            write_text_atomic(path, json.dumps({"bins": {"demo": [], "theirs": []}}))
+        return real(self)
+
+    monkeypatch.setattr(JsonFileStore, "_disk_signature_now", racing)
+    store = JsonFileStore(path)
+    store.add(new_record("demo", "POST", "/", "", {}, "x", "127.0.0.1"))
+
+    saved = json.loads(path.read_text(encoding="utf-8"))
+    assert "theirs" in saved["bins"], "a concurrent writer's bin was erased"
+
+
+def test_a_save_checks_the_file_after_serializing(tmp_path, monkeypatch) -> None:
+    from hookyard import persist
+
+    path = tmp_path / "store.json"
+    store = JsonFileStore(path)
+    store.create_bin("demo")
+
+    other = JsonFileStore(path)
+    real_dumps = json.dumps
+    triggered = False
+
+    def racing_dumps(*args, **kwargs):  # type: ignore[no-untyped-def]
+        nonlocal triggered
+        if not triggered:
+            triggered = True
+            # Another process saves while this one serializes its snapshot.
+            other.pin("demo")
+        return real_dumps(*args, **kwargs)
+
+    monkeypatch.setattr(persist.json, "dumps", racing_dumps)
+    with pytest.raises(DataFileConflictError):
+        store.create_bin("mine")
+    assert JsonFileStore(path).pinned_bins() == ["demo"]
+
+
+def test_a_data_file_that_keeps_changing_is_reported(tmp_path, monkeypatch) -> None:
+    from hookyard.atomic import write_text_atomic
+
+    path = tmp_path / "store.json"
+    write_text_atomic(path, json.dumps({"bins": {}}))
+
+    real = JsonFileStore._disk_signature_now
+
+    def churning(self):  # type: ignore[no-untyped-def]
+        write_text_atomic(path, json.dumps({"bins": {"churn": []}}))
+        return real(self)
+
+    monkeypatch.setattr(JsonFileStore, "_disk_signature_now", churning)
+    with pytest.raises(ValueError, match="keeps changing"):
+        JsonFileStore(path)
+
+
 def test_a_store_keeps_saving_after_its_own_writes(tmp_path) -> None:
     path = tmp_path / "store.json"
     store = JsonFileStore(path)
