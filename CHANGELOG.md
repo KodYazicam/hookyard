@@ -5,6 +5,30 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.12.7] - 2026-12-19
+
+A hardening patch. API request bodies are bounded, two data-file races and one import race are closed, a shared OpenAPI schema no longer explodes, and offline reads no longer stop at the capture cap.
+
+Related: [#251 - fix: bound API request bodies before FastAPI buffers them](https://github.com/KodYazicam/hookyard/pull/251), [#253 - fix: capture the data-file identity before reading it](https://github.com/KodYazicam/hookyard/pull/253), [#255 - fix: choose the import bin name again when a concurrent import takes it](https://github.com/KodYazicam/hookyard/pull/255), [#258 - fix: resolve an over-long array index in a $ref as unresolved](https://github.com/KodYazicam/hookyard/pull/258), [#259 - fix: expand a shared OpenAPI schema once and cap the example size](https://github.com/KodYazicam/hookyard/pull/259), [#261 - fix: read a bin past the capture limit in offline commands](https://github.com/KodYazicam/hookyard/pull/261), [#264 - fix: report an unreadable data file during import with exit code 2](https://github.com/KodYazicam/hookyard/pull/264), [#265 - fix: reject an --openapi-base-url with an invalid port](https://github.com/KodYazicam/hookyard/pull/265).
+
+### Fixed
+
+- Every JSON API route let FastAPI read and JSON-parse the whole request body before a handler ran (uvicorn does not cap it either), so one request could exhaust memory: a 32 MB import body peaked at 64 MB. A pure ASGI middleware rejects a declared `Content-Length` over the cap up front, counts the body while it is read so a chunked request is bounded too, and answers `413` past `MAX_API_BODY` (16 MB); `/b/` stays exempt because it streams and enforces `MAX_BODY` itself. ([#251](https://github.com/KodYazicam/hookyard/pull/251), closes [#250](https://github.com/KodYazicam/hookyard/issues/250))
+
+- An in-place writer (`cp`, a shell redirect, many editors) keeps the inode, so when it rewrote the data file between the read and the `fstat`, the store recorded the new identity while holding the old text, and the next save erased that writer's change. The descriptor is now `fstat`-ed before and after the read, and both the second `fstat` and the path signature must match the pre-read signature or the load retries. ([#253](https://github.com/KodYazicam/hookyard/pull/253), closes [#252](https://github.com/KodYazicam/hookyard/issues/252))
+
+- Concurrent imports with `rename=True` could pick the same free bin name, and all but one failed with a raw `ValueError`. The insert retries on a new `BinExistsError` - a `ValueError` subclass, so a data-file conflict from the same call is not mistaken for a collision - with a fresh listing; with `rename=False` the retry becomes the documented `ArchiveError` with the rename hint. ([#255](https://github.com/KodYazicam/hookyard/pull/255), closes [#254](https://github.com/KodYazicam/hookyard/issues/254))
+
+- An array-index `$ref` token longer than 4300 digits hit CPython's int-conversion limit and crashed `_resolve` with `ValueError`; it is now unresolved like every other invalid JSON Pointer. ([#258](https://github.com/KodYazicam/hookyard/pull/258), closes [#256](https://github.com/KodYazicam/hookyard/issues/256))
+
+- A DAG of `$ref`s expanded `fanout^depth` times when building an example body (a 3 KB spec took 29 s at startup), and even memoized the expanded example serialized to 220 MB. Examples are cached per resolved schema and carry their expanded size, and a schema past `MAX_EXAMPLE_VALUES` (10 000 JSON values) is dropped; the same spec now builds in milliseconds. ([#259](https://github.com/KodYazicam/hookyard/pull/259), closes [#257](https://github.com/KodYazicam/hookyard/issues/257))
+
+- `export`, `share`, `latest`/`oldest` resolution, MCP `export_bin`, and `list --limit` read through the 500-record capture cap even though a data file may hold more, so `export` exited 0 after silently dropping records. They now read the real count from `store.stats(bin)`, and an explicit `--limit` is no longer clamped to the capture cap. ([#261](https://github.com/KodYazicam/hookyard/pull/261), closes [#260](https://github.com/KodYazicam/hookyard/issues/260))
+
+- `hookyard import` exited 1 for an unreadable data file while every other command exits 2. The store is opened in its own `try` now, and the archive-conflict handler keeps its exit code 1. ([#264](https://github.com/KodYazicam/hookyard/pull/264), closes [#263](https://github.com/KodYazicam/hookyard/issues/263))
+
+- `--openapi-base-url` accepted `http://h:notaport` because only the scheme and netloc were checked; the port is parsed now, so startup reports the usual `--openapi-base-url must be an http(s) URL` error instead of suggesting unusable replay targets. ([#265](https://github.com/KodYazicam/hookyard/pull/265), closes [#262](https://github.com/KodYazicam/hookyard/issues/262))
+
 ## [1.12.6] - 2026-12-19
 
 A curl-snippet patch. A NUL body that starts with a dash now reaches the target unchanged.
