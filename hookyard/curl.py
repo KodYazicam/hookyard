@@ -42,6 +42,16 @@ SENSITIVE_HEADERS = {
 }
 
 
+def _header_text(value: object) -> str:
+    """One line of a header field: HTTP cannot carry CR, LF, or NUL.
+
+    Quoting keeps them inside one shell argument, but curl still splits the
+    value into extra headers on a line break, so a value from an imported
+    archive must not smuggle a second header into the command.
+    """
+    return str(value).translate({0: " ", ord("\r"): " ", ord("\n"): " "})
+
+
 def _header_args(headers: dict[str, str], *, redact_sensitive: bool) -> list[str]:
     args: list[str] = []
     for key, value in headers.items():
@@ -50,8 +60,31 @@ def _header_args(headers: dict[str, str], *, redact_sensitive: bool) -> list[str
             continue
         if redact_sensitive and lowered in SENSITIVE_HEADERS:
             value = REDACTED
-        args.extend(["-H", shlex.quote(f"{key}: {value}")])
+        args.extend(["-H", shlex.quote(f"{_header_text(key)}: {_header_text(value)}")])
     return args
+
+
+def _printf_format(data: bytes) -> str:
+    """A printf format that writes ``data`` byte for byte.
+
+    A shell cannot pass a NUL in an argument, so such a body is piped
+    instead. Everything but printable ASCII is an octal escape: the command
+    then reproduces the exact bytes whatever the terminal encoding is.
+    """
+    pieces: list[str] = []
+    for byte in data:
+        char = chr(byte)
+        if char == "'":
+            pieces.append("'\\''")
+        elif char == "\\":
+            pieces.append("\\\\")
+        elif char == "%":
+            pieces.append("%%")
+        elif 0x20 <= byte < 0x7F:
+            pieces.append(char)
+        else:
+            pieces.append(f"\\{byte:03o}")
+    return "".join(pieces)
 
 
 def curl_command(
@@ -76,7 +109,15 @@ def curl_command(
         shlex.quote(url),
     ]
     parts.extend(_header_args(record.headers, redact_sensitive=redact_sensitive))
+    prefix = ""
     if record.body:
-        # --data-raw never treats a leading @ as a file name.
-        parts.extend(["--data-raw", shlex.quote(record.body)])
-    return " ".join(parts)
+        if "\x00" in record.body:
+            # A shell cannot put NUL into an argument: pipe the exact bytes
+            # into curl's stdin instead of sending a truncated body.
+            data = record.body.encode("utf-8", errors="replace")
+            prefix = f"printf '{_printf_format(data)}' | "
+            parts.extend(["--data-binary", "@-"])
+        else:
+            # --data-raw never treats a leading @ as a file name.
+            parts.extend(["--data-raw", shlex.quote(record.body)])
+    return prefix + " ".join(parts)
