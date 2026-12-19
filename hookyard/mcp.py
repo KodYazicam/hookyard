@@ -198,6 +198,20 @@ def _truncate(text: str, limit: int) -> tuple[str, bool]:
     return text[:limit], True
 
 
+def _quote(value: object, label: str) -> str:
+    """Percent-encode one path or query value.
+
+    A tool argument arrives as JSON text, which can carry a lone surrogate
+    (``"\\ud800"``) that UTF-8 cannot encode; ``quote`` would raise
+    ``UnicodeEncodeError``. Report it as a normal tool error instead, like
+    ``hookyard tail`` does for its filters.
+    """
+    try:
+        return quote(str(value), safe="")
+    except UnicodeEncodeError as error:
+        raise RuntimeError(f"{label} is not valid UTF-8 text") from error
+
+
 def health() -> dict[str, Any]:
     """Return the local hookyard health response."""
     return _get("/health")
@@ -221,12 +235,12 @@ def list_requests(
     headers and body. The result is newest-first and capped at 500 records.
     """
     limit = max(1, min(int(limit), 500))
-    path = f"/api/bins/{quote(bin_id, safe='')}"
+    path = f"/api/bins/{_quote(bin_id, 'bin id')}"
     filters: list[str] = [f"limit={limit}", "include_body=false"]
     if q:
-        filters.append(f"q={quote(str(q), safe='')}")
+        filters.append(f"q={_quote(q, 'q')}")
     if method:
-        filters.append(f"method={quote(str(method), safe='')}")
+        filters.append(f"method={_quote(method, 'method')}")
     path += "?" + "&".join(filters)
     payload = _get(path)
     requests = payload.get("requests", [])
@@ -252,8 +266,8 @@ def diff_requests(bin_id: str, left: str, right: str) -> dict[str, Any]:
     unified body diff. Read-only; never crosses bins.
     """
     path = (
-        f"/api/bins/{quote(bin_id, safe='')}/diff"
-        f"?left={quote(str(left), safe='')}&right={quote(str(right), safe='')}"
+        f"/api/bins/{_quote(bin_id, 'bin id')}/diff"
+        f"?left={_quote(left, 'left request id')}&right={_quote(right, 'right request id')}"
     )
     return _get(path)
 
@@ -274,7 +288,7 @@ def pin_bin(bin_id: str, pinned: bool = True) -> dict[str, Any]:
         raise RuntimeError("pinned must be true or false")
     return _request(
         "PUT",
-        f"/api/bins/{quote(bin_id, safe='')}/pin",
+        f"/api/bins/{_quote(bin_id, 'bin id')}/pin",
         {"pinned": pinned},
     )
 
@@ -285,7 +299,7 @@ def purge_bin(bin_id: str) -> dict[str, Any]:
     Unlike clearing a bin, which keeps it, this deletes the bin itself and
     every request in it. Other bins are untouched.
     """
-    return _request("DELETE", f"/api/bins/{quote(bin_id, safe='')}?purge=true")
+    return _request("DELETE", f"/api/bins/{_quote(bin_id, 'bin id')}?purge=true")
 
 
 def export_bin(
@@ -385,7 +399,9 @@ def suggest_replay(bin_id: str, request_id: str) -> dict[str, Any]:
 
     Example bodies from the spec are truncated to keep agent context bounded.
     """
-    payload = _get(f"/api/bins/{quote(bin_id, safe='')}/{quote(request_id, safe='')}/openapi")
+    payload = _get(
+        f"/api/bins/{_quote(bin_id, 'bin id')}/{_quote(request_id, 'request id')}/openapi"
+    )
     operation = payload.get("operation")
     if isinstance(operation, dict):
         body = operation.get("body")
@@ -410,11 +426,13 @@ def export_curl(
     """
     filters: list[str] = []
     if target:
-        filters.append(f"target={quote(str(target), safe='')}")
+        filters.append(f"target={_quote(target, 'target')}")
     if not include_sensitive_headers:
         filters.append("redact=true")
     suffix = "?" + "&".join(filters) if filters else ""
-    return _get(f"/api/bins/{quote(bin_id, safe='')}/{quote(request_id, safe='')}/curl{suffix}")
+    return _get(
+        f"/api/bins/{_quote(bin_id, 'bin id')}/{_quote(request_id, 'request id')}/curl{suffix}"
+    )
 
 
 def replay_request(
@@ -439,7 +457,7 @@ def replay_request(
     max_body_chars = max(1, min(int(max_body_chars), MAX_BODY_CHARS))
     request_payload = {"target": target} if target else {"preset": preset}
     result = _post(
-        f"/api/bins/{quote(bin_id, safe='')}/{quote(request_id, safe='')}/replay",
+        f"/api/bins/{_quote(bin_id, 'bin id')}/{_quote(request_id, 'request id')}/replay",
         request_payload,
         timeout=REPLAY_TIMEOUT,
     )
@@ -468,7 +486,7 @@ def get_request(
     max_body_chars (1..200000) to keep agent context bounded.
     """
     max_body_chars = max(1, min(int(max_body_chars), MAX_BODY_CHARS))
-    payload = _get(f"/api/bins/{quote(bin_id, safe='')}/{quote(request_id, safe='')}")
+    payload = _get(f"/api/bins/{_quote(bin_id, 'bin id')}/{_quote(request_id, 'request id')}")
     headers = payload.get("headers")
     if isinstance(headers, dict) and not include_sensitive_headers:
         payload["headers"] = _redact_headers({str(k): str(v) for k, v in headers.items()})
