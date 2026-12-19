@@ -94,6 +94,24 @@ def test_empty_bins_are_removed_before_data_bearing_bins() -> None:
     assert store.bins() == ["kept"]
 
 
+def test_a_capture_survives_its_own_add_when_pinned_bins_fill_the_cap() -> None:
+    now = time.time()
+    store = MemoryStore(max_bins=1)
+    store.add(_record("keep", now))
+    store.pin("keep")
+
+    record = _record("fresh", now + 1)
+    store.add(record)
+
+    # The acknowledged capture is still there: the cap yields to the pin and
+    # is re-applied by the next mutation instead.
+    assert store.bins() == ["fresh", "keep"]
+    assert store.get("fresh", record.id) is record
+
+    store.add(_record("next", now + 2))
+    assert store.bins() == ["keep", "next"]
+
+
 def test_startup_prunes_by_age_and_persists(tmp_path) -> None:
     path = tmp_path / "store.json"
     now = time.time()

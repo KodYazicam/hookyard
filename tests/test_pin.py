@@ -99,8 +99,10 @@ def test_unpinning_makes_a_bin_eligible_again() -> None:
     store = MemoryStore(max_bins=1)
     store.add(_record("pinned", now))
     store.pin("pinned")
+    # The pin fills the cap, but a capture is never pruned by its own add:
+    # the caller was told the record exists, so it must stay readable.
     store.add(_record("other", now + 1))
-    assert store.bins() == ["pinned"]
+    assert store.bins() == ["other", "pinned"]
 
     store.unpin("pinned")
     store.add(_record("other", now + 2))

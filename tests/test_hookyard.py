@@ -1773,6 +1773,24 @@ def test_pin_endpoint_returns_404_when_the_bin_vanishes(monkeypatch) -> None:
     assert res.status_code == 404
 
 
+def test_a_captured_request_stays_readable_when_pinned_bins_fill_the_cap() -> None:
+    store = MemoryStore(limit=10, max_bins=1)
+    client = TestClient(create_app(store=store))
+    client.post("/b/keep")
+    client.put("/api/bins/keep/pin", json={"pinned": True})
+
+    captured = client.post("/b/fresh")
+    assert captured.status_code == 200
+    request_id = captured.json()["id"]
+    # Acknowledged means stored: the returned id must be fetchable.
+    assert client.get(f"/api/bins/fresh/{request_id}").status_code == 200
+    assert client.get("/api/bins").json() == {"bins": ["fresh", "keep"], "pinned": ["keep"]}
+
+    # The cap is enforced again on the next capture.
+    client.post("/b/next")
+    assert client.get("/api/bins").json() == {"bins": ["keep", "next"], "pinned": ["keep"]}
+
+
 def test_clear_unknown_bin_does_not_create_it() -> None:
     store = MemoryStore()
     assert store.clear("ghost") == 0
