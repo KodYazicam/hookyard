@@ -247,6 +247,19 @@ def test_invalid_archive_does_not_create_data_file(tmp_path) -> None:
     assert not data_path.parent.exists()
 
 
+def test_import_reports_an_unreadable_data_file_like_every_other_command(tmp_path, capsys) -> None:
+    archive_path = tmp_path / "demo.json"
+    archive.write_archive(archive_path, "demo", [_record("demo")])
+    data_path = tmp_path / "store.json"
+    data_path.write_text("{oops", encoding="utf-8")
+
+    assert cli_main(["import", str(archive_path), "--data-file", str(data_path)]) == 2
+
+    assert "error:" in capsys.readouterr().err
+    # The unreadable data file is preserved, not overwritten.
+    assert data_path.read_text(encoding="utf-8") == "{oops"
+
+
 def test_conflicting_bin_is_refused_then_renamed(tmp_path) -> None:
     data_path = tmp_path / "store.json"
     store = _seed(data_path)
