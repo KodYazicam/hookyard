@@ -26,10 +26,11 @@ BIN_ID_RE = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
 # that reads in a browser can be imported again (hookyard import demo.html).
 # The id is the contract between share.py (writer) and this module (reader).
 EMBED_SCRIPT_ID = "hookyard-archive"
-_EMBED_RE = re.compile(
-    rf'<script type="application/json" id="{EMBED_SCRIPT_ID}">(.*?)</script>',
-    re.DOTALL,
-)
+# A plain find() pair instead of a lazy regex: the regex rescanned to the end
+# of the input at every unterminated marker, so a crafted archive froze the
+# inspector (quadratic in the input length).
+_EMBED_START = f'<script type="application/json" id="{EMBED_SCRIPT_ID}">'
+_EMBED_END = "</script>"
 
 
 class ArchiveError(ValueError):
@@ -45,11 +46,15 @@ def extract_embedded_archive(text: Any) -> Any | None:
     """
     if not isinstance(text, str):
         return None
-    match = _EMBED_RE.search(text)
-    if match is None:
+    start = text.find(_EMBED_START)
+    if start < 0:
         return None
+    start += len(_EMBED_START)
+    end = text.find(_EMBED_END, start)
+    if end < 0:
+        raise ArchiveError("embedded archive has no closing </script>")
     try:
-        return json.loads(match.group(1))
+        return json.loads(text[start:end])
     except json.JSONDecodeError as error:
         raise ArchiveError(
             f"embedded archive is not valid JSON ({error.msg} at line {error.lineno})"

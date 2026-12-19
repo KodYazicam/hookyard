@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import time
 
 import pytest
 from fastapi.testclient import TestClient
@@ -543,3 +544,20 @@ def test_parse_archive_rejects_a_broken_embedded_document() -> None:
     broken = '<script type="application/json" id="hookyard-archive">{not json}</script>'
     with pytest.raises(archive.ArchiveError, match="embedded archive is not valid JSON"):
         archive.parse_archive(broken)
+
+
+def test_parse_archive_scans_an_unterminated_embed_block_once() -> None:
+    # The lazy marker regex rescanned to the end of the input at every
+    # marker: this input took seconds and grew quadratically with its length.
+    marker = '<script type="application/json" id="hookyard-archive">'
+    started = time.perf_counter()
+    with pytest.raises(archive.ArchiveError, match="no closing </script>"):
+        archive.parse_archive(marker * 4000)
+    assert time.perf_counter() - started < 2.0
+
+
+def test_parse_archive_reads_the_first_embedded_document() -> None:
+    marker = '<script type="application/json" id="hookyard-archive">'
+    text = f'{marker}{{"version": 1, "bin": "one", "requests": []}}</script>'
+    text += f'{marker}{{"version": 1, "bin": "two", "requests": []}}</script>'
+    assert archive.parse_archive(text).bin_id == "one"
