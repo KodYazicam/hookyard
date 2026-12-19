@@ -71,6 +71,16 @@ def build_parser() -> argparse.ArgumentParser:
         help="Protect the UI and /api with a bearer token (catch URLs /b/... stay public).",
     )
     parser.add_argument(
+        "--allow-host",
+        action="append",
+        default=None,
+        metavar="HOST",
+        help=(
+            "Trust this hostname for the UI/API without a token, for example a "
+            "tunnel domain (repeatable; or HOOKYARD_ALLOWED_HOSTS)."
+        ),
+    )
+    parser.add_argument(
         "--allow-remote-replay",
         action="store_true",
         help="Allow replaying captured requests to public hosts. Metadata IPs stay blocked.",
@@ -122,6 +132,14 @@ def build_parser() -> argparse.ArgumentParser:
 
 def _retention_settings(args: argparse.Namespace) -> tuple[int | None, float | None]:
     return resolve_retention(args.max_bins, args.max_age_days)
+
+
+def _allowed_hosts(args: argparse.Namespace) -> list[str]:
+    """Explicit hostnames trusted for the UI/API without a token."""
+    if args.allow_host is not None:
+        return list(args.allow_host)
+    raw = os.environ.get("HOOKYARD_ALLOWED_HOSTS", "")
+    return [entry.strip() for entry in raw.split(",") if entry.strip()]
 
 
 def _bin_count(count: int) -> str:
@@ -1026,17 +1044,22 @@ def main(argv: list[str] | None = None) -> int:
         _err(error)
         return 2
     token = args.token or None
-    app = create_app(
-        store=store,
-        secrets=secrets,
-        allow_remote_replay=args.allow_remote_replay,
-        token=token,
-        hmac_header=args.hmac_header,
-        openapi_spec=openapi_spec,
-        openapi_base_url=openapi_base_url,
-        replay_presets=replay_presets,
-        replay_rate_limit=replay_rate_limit,
-    )
+    try:
+        app = create_app(
+            store=store,
+            secrets=secrets,
+            allow_remote_replay=args.allow_remote_replay,
+            token=token,
+            hmac_header=args.hmac_header,
+            openapi_spec=openapi_spec,
+            openapi_base_url=openapi_base_url,
+            replay_presets=replay_presets,
+            replay_rate_limit=replay_rate_limit,
+            allowed_hosts=_allowed_hosts(args),
+        )
+    except ValueError as error:
+        _err(error)
+        return 2
     try:
         import uvicorn
     except ImportError:
