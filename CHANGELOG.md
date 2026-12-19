@@ -5,6 +5,16 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.11.2] - 2026-12-19
+
+A browser-hardening patch. The inspector's pages can no longer be embedded by another site, so its one-click controls cannot be clickjacked.
+
+Related: [#216 - fix: stop another page from framing the inspector](https://github.com/KodYazicam/hookyard/pull/216).
+
+### Fixed
+
+- Every non-static response now sends `X-Frame-Options: DENY` next to `no-store`, `no-referrer`, and `nosniff`. A tokenless inspector accepts a request framed by another page (the iframe carries `Host: 127.0.0.1`), which let an attacker overlay the real UI and steer clicks into mutations such as removing a bin or replaying. ([#216](https://github.com/KodYazicam/hookyard/pull/216), closes [#215](https://github.com/KodYazicam/hookyard/issues/215))
+
 ## [1.11.1] - 2026-12-19
 
 A data-file safety patch. A stale in-memory snapshot no longer erases a change another process made to the same data file: the inspector, the offline commands, and the MCP archive tools now fail loudly instead of silently losing the other writer's work.
