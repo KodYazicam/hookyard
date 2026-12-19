@@ -55,6 +55,19 @@ def normalize_url(raw: str) -> str:
     return value.rstrip("/")
 
 
+def _quote(value: str, label: str) -> str:
+    """Percent-encode one path or query value.
+
+    argv decodes invalid bytes with ``surrogateescape`` and a filter may carry
+    a lone surrogate from JSON, so the value may not be encodable as UTF-8.
+    ``quote`` would raise for that; report it like every other bad argument.
+    """
+    try:
+        return quote(value, safe="")
+    except UnicodeEncodeError as error:
+        raise TailError(f"{label} is not valid UTF-8 text") from error
+
+
 def fetch_requests(
     url: str,
     bin_id: str,
@@ -75,11 +88,11 @@ def fetch_requests(
         f"include_body={'true' if include_body else 'false'}",
     ]
     if q:
-        filters.append(f"q={quote(q, safe='')}")
+        filters.append(f"q={_quote(q, '--q')}")
     if method:
-        filters.append(f"method={quote(method, safe='')}")
+        filters.append(f"method={_quote(method, '--method')}")
     request = Request(
-        f"{url}/api/bins/{quote(bin_id, safe='')}?{'&'.join(filters)}",
+        f"{url}/api/bins/{_quote(bin_id, 'bin id')}?{'&'.join(filters)}",
         headers={"Accept": "application/json"},
     )
     if token:

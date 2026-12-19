@@ -362,6 +362,26 @@ def test_cli_tail_reports_a_bad_url(capsys: pytest.CaptureFixture[str]) -> None:
     assert "error:" in capsys.readouterr().err
 
 
+@pytest.mark.parametrize(
+    ("kwargs", "label"),
+    [({"q": "\ud800"}, "--q"), ({"method": "\ud800"}, "--method")],
+)
+def test_fetch_requests_rejects_unencodable_filters(kwargs: dict[str, str], label: str) -> None:
+    # A lone surrogate (argv or JSON can carry one) cannot be sent as UTF-8.
+    with pytest.raises(tail.TailError, match=f"{label} is not valid UTF-8 text"):
+        tail.fetch_requests("http://127.0.0.1:1", "demo", "", include_body=False, **kwargs)
+
+
+def test_fetch_requests_rejects_an_unencodable_bin_id() -> None:
+    with pytest.raises(tail.TailError, match="bin id is not valid UTF-8 text"):
+        tail.fetch_requests("http://127.0.0.1:1", "de\ud800mo", "", include_body=False)
+
+
+def test_cli_tail_reports_an_unencodable_filter(capsys: pytest.CaptureFixture[str]) -> None:
+    assert cli_main(["tail", "demo", "--q", "\ud800"]) == 1
+    assert "--q is not valid UTF-8 text" in capsys.readouterr().err
+
+
 def test_cli_tail_exits_quietly_on_ctrl_c(monkeypatch: pytest.MonkeyPatch) -> None:
     def stop(*_args, **_kwargs):
         raise KeyboardInterrupt
