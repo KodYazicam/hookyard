@@ -1350,6 +1350,86 @@ def test_websocket_auth_rejects_bad_tokens(url, kwargs) -> None:
         pass
 
 
+def test_a_foreign_host_is_refused_without_a_token() -> None:
+    # A DNS-rebinding page reaches 127.0.0.1 with its own hostname in Host
+    # (and a matching Origin), so the browser cannot be told apart by origin.
+    client = TestClient(create_app(), base_url="http://evil.example:4242")
+    assert client.get("/api/bins").status_code == 403
+    assert client.get("/").status_code == 403
+    # Vendors still post through a tunnel: catch URLs never check the host.
+    assert client.post("/b/demo", content=b"{}").status_code == 200
+    # Health stays reachable for tunnels and container checks.
+    assert client.get("/health").status_code == 200
+
+
+def test_local_and_ip_hosts_are_served_without_a_token() -> None:
+    for base in (
+        "http://127.0.0.1:4242",
+        "http://localhost:4242",
+        "http://[::1]:4242",
+        # Accessing a LAN bind by IP stays possible; only public hostnames are gated.
+        "http://192.168.1.5:4242",
+        # Single-label and private-use names are local, not registrable.
+        "http://mypc:4242",
+        "http://printer.local:4242",
+    ):
+        client = TestClient(create_app(), base_url=base)
+        assert client.get("/api/bins").status_code == 200, base
+
+
+def test_a_token_keeps_a_tunnel_host_working() -> None:
+    client = TestClient(create_app(token="tok"), base_url="http://tunnel.example")
+    assert client.get("/api/bins", headers={"authorization": "Bearer tok"}).status_code == 200
+    # The token still gates the route on any host.
+    assert client.get("/api/bins").status_code == 401
+
+
+def test_allow_host_trusts_an_explicit_hostname() -> None:
+    client = TestClient(
+        create_app(allowed_hosts=["tunnel.example"]), base_url="http://tunnel.example"
+    )
+    assert client.get("/api/bins").status_code == 200
+    other = TestClient(
+        create_app(allowed_hosts=["tunnel.example"]), base_url="http://other.example"
+    )
+    assert other.get("/api/bins").status_code == 403
+
+
+@pytest.mark.parametrize("entry", ["http://x.example", "x.example:8443", "", "bad host"])
+def test_invalid_allowed_hosts_are_rejected(entry: str) -> None:
+    with pytest.raises(ValueError, match="invalid allowed host"):
+        create_app(allowed_hosts=[entry])
+
+
+def test_websocket_refuses_a_foreign_host() -> None:
+    client = TestClient(create_app(), base_url="http://evil.example:4242")
+    # The Origin matches the Host, so only the Host check can stop this.
+    with (
+        pytest.raises(WebSocketDisconnect),
+        client.websocket_connect("/ws", headers={"origin": "http://evil.example:4242"}),
+    ):
+        pass
+
+
+def test_cli_forwards_allowed_hosts(monkeypatch) -> None:
+    seen: dict = {}
+    monkeypatch.setattr("hookyard.app.create_app", lambda **kwargs: seen.update(kwargs) or object())
+    monkeypatch.setattr("uvicorn.run", lambda app, **kwargs: None)
+
+    assert cli_main(["--allow-host", "a.example", "--allow-host", "b.example"]) == 0
+    assert seen["allowed_hosts"] == ["a.example", "b.example"]
+
+    seen.clear()
+    monkeypatch.setenv("HOOKYARD_ALLOWED_HOSTS", "c.example, d.example")
+    assert cli_main([]) == 0
+    assert seen["allowed_hosts"] == ["c.example", "d.example"]
+
+
+def test_cli_reports_an_invalid_allowed_host(capsys) -> None:
+    assert cli_main(["--allow-host", "http://x.example"]) == 2
+    assert "invalid allowed host" in capsys.readouterr().err
+
+
 def test_websocket_ignores_non_text_frames_and_unregisters_on_close() -> None:
     app = create_app()
     client = TestClient(app)

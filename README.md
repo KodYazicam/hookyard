@@ -264,6 +264,8 @@ cloudflared tunnel --url http://127.0.0.1:4242
 
 Put the public URL + `/b/demo` in the vendor dashboard. Keep `--host 127.0.0.1` so only the tunnel can reach hookyard.
 
+Without a token the UI, `/api`, and `/ws` are only served to a local `Host`: `localhost`, a single-label or private-use name (`mypc`, `printer.local`), or an IP literal (catch URLs and `/health` stay reachable from anywhere). A tunnel domain is a public hostname, so pass `--token` (recommended) or trust it explicitly with `--allow-host your-tunnel.example` (or `HOOKYARD_ALLOWED_HOSTS`).
+
 `--host 0.0.0.0` binds all interfaces. hookyard **warns** on stderr. Without `--token` it warns again.
 
 ### Docker
@@ -518,6 +520,8 @@ hookyard --host 127.0.0.1 --port 4242 \
 --host                  default 127.0.0.1
 --port                  default 4242
 --token                 protect UI + /api
+--allow-host HOST       trust a hostname for the UI/API without a token
+                        (repeatable; or HOOKYARD_ALLOWED_HOSTS)
 --github-secret
 --stripe-secret
 --slack-secret
@@ -650,6 +654,7 @@ app = create_app(secrets={"github": "..."}, allow_remote_replay=False, token="ui
 ## Security
 
 - Default bind is loopback.
+- The UI, `/api`, and `/ws` only accept a local `Host` (localhost, a single-label or private-use name, or an IP literal) when no token is set, or an explicitly trusted `--allow-host` hostname. A DNS-rebinding page keeps its own public hostname in `Host`, so it cannot read captured webhooks even though its `Origin` matches.
 - The live WebSocket feed rejects a browser `Origin` that does not match `Host` (or `X-Forwarded-Host` behind a proxy), so a cross-site page cannot read captured webhooks. Non-browser clients that send no `Origin` still connect.
 - The uvicorn log redacts `?token=` values (HTTP access lines and WebSocket handshakes), so a UI or API link cannot leak the bearer secret into logs.
 - Replay resolves IPs; metadata stays blocked.

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import hmac
+import ipaddress
 import json
 import math
 import re
@@ -38,6 +39,10 @@ STATIC = Path(__file__).parent / "static"
 TEMPLATES = Path(__file__).parent / "templates"
 BIN_ID_RE = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
 HTTP_METHOD_RE = re.compile(r"^[!#$%&'*+\-.^_`|~0-9A-Za-z]{1,32}$")
+# Private-use suffixes no internet attacker can register (RFC 6761/6762 and
+# the ICANN-reserved .internal). A Host ending in one of these cannot be a
+# DNS-rebinding name.
+TRUSTED_HOST_SUFFIXES = (".localhost", ".local", ".internal")
 MAX_BODY = 1_000_000
 MAX_CURL_TARGET = 4096
 DEFAULT_LIMIT = 100
@@ -203,6 +208,68 @@ def _origin_allowed(origin: str | None, host: str) -> bool:
     )
 
 
+def _hostname_of(host_header: str) -> str | None:
+    """Return the lowercased hostname of a Host header, or None if unusable.
+
+    Only the hostname matters: the port never changes which site a browser is
+    talking to. A malformed authority (an unbalanced IPv6 bracket) is None
+    instead of an exception.
+    """
+    value = (host_header or "").strip()
+    if not value:
+        return None
+    try:
+        hostname = urlsplit(f"//{value}").hostname
+    except ValueError:
+        return None
+    if not hostname:
+        return None
+    name = hostname.lower().rstrip(".")
+    return name or None
+
+
+def _is_local_hostname(hostname: str) -> bool:
+    """Whether a hostname is local rather than a registrable public name.
+
+    An IP literal is trusted because a browser can only address one when the
+    URL really spells that address: DNS rebinding keeps the attacker's
+    hostname, it cannot turn it into ``127.0.0.1`` in the Host header.
+
+    A single-label name (``localhost``, ``mypc``) is resolved by the local
+    resolver/search domain and cannot be registered by an attacker; the
+    reserved suffixes are private-use names (RFC 6761/6762 and ICANN's
+    ``.internal``). Everything else is a public name that DNS rebinding can
+    point at loopback.
+    """
+    try:
+        ipaddress.ip_address(hostname)
+        return True
+    except ValueError:
+        pass
+    if "." not in hostname:
+        return True
+    return hostname.endswith(TRUSTED_HOST_SUFFIXES)
+
+
+def _normalize_allowed_hosts(entries: list[str] | None) -> set[str]:
+    """Validate explicit trusted hostnames (bare names, no scheme or port)."""
+    normalized: set[str] = set()
+    for entry in entries or []:
+        value = (entry or "").strip().lower().rstrip(".")
+        hostname = _hostname_of(value)
+        if (
+            not value
+            or hostname is None
+            or hostname != value
+            or any(character.isspace() for character in value)
+        ):
+            raise ValueError(
+                f"invalid allowed host {entry!r}; pass a bare hostname like tunnel.example.com"
+            )
+        normalized.add(hostname)
+    return normalized
+
+
 def _token_ok(request: Request, token: str | None) -> bool:
     if not token:
         return True
@@ -225,10 +292,12 @@ def create_app(
     openapi_base_url: str | None = None,
     replay_presets: list[ReplayPreset] | None = None,
     replay_rate_limit: int | None = None,
+    allowed_hosts: list[str] | None = None,
 ) -> FastAPI:
     store = store or MemoryStore()
     secrets = secrets or {}
     hub = Hub()
+    trusted_hosts = _normalize_allowed_hosts(allowed_hosts)
     openapi_operations: list[Operation] = (
         operations(openapi_spec, openapi_base_url) if openapi_spec else []
     )
@@ -252,6 +321,22 @@ def create_app(
     app.state.replay_limiter = ReplayLimiter(replay_limit)
     app.state.replay_audit = ReplayAudit()
 
+    def _host_allowed(host_header: str) -> bool:
+        """Whether a Host may reach the UI/API/feed.
+
+        A configured token already gates those routes, so any Host is fine
+        then. Without one, only a local name (localhost, a single-label or
+        private-use name, an IP literal) or an explicitly trusted hostname is
+        served: a DNS-rebinding page is stuck with its own public hostname in
+        the Host header.
+        """
+        if token:
+            return True
+        hostname = _hostname_of(host_header)
+        if hostname is None:
+            return False
+        return _is_local_hostname(hostname) or hostname in trusted_hosts
+
     @app.exception_handler(RequestValidationError)
     async def validation_error_handler(request: Request, exc: RequestValidationError) -> Response:
         # The default handler renders the echoed input with JSONResponse,
@@ -272,6 +357,21 @@ def create_app(
             return await call_next(request)
         if path.startswith("/static/"):
             return await call_next(request)
+        if not _host_allowed(request.headers.get("host", "")):
+            # A browser page on another site can rebind its own hostname to
+            # 127.0.0.1 and then read these routes same-origin. It cannot
+            # change the Host header, so a foreign name is refused unless a
+            # token (or --allow-host) vouches for the caller.
+            if path.startswith(("/api", "/ws")):
+                return SafeJSONResponse({"error": "host not allowed"}, status_code=403)
+            html = (
+                "<!doctype html><meta charset=utf-8><title>hookyard</title>"
+                "<p>This inspector refuses a request addressed to a foreign "
+                "hostname. Open it through <code>127.0.0.1</code> or "
+                "<code>localhost</code>, pass <code>--token</code>, or trust the "
+                "hostname with <code>--allow-host</code>.</p>"
+            )
+            return HTMLResponse(html, status_code=403)
         if not _token_ok(request, token):
             if path.startswith(("/api", "/ws")):
                 return SafeJSONResponse({"error": "unauthorized"}, status_code=401)
@@ -657,6 +757,11 @@ def create_app(
 
     @app.websocket("/ws")
     async def ws_feed(ws: WebSocket) -> None:
+        if not _host_allowed(ws.headers.get("host", "")):
+            # Same rebinding defense as the HTTP middleware: the browser
+            # Origin equals the attacker's Host, so only Host can tell.
+            await ws.close(code=1008)
+            return
         host = ws.headers.get("x-forwarded-host") or ws.headers.get("host", "")
         if not _origin_allowed(ws.headers.get("origin"), host):
             # Policy rejection: the UI reconnects only for other close codes.
