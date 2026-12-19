@@ -598,3 +598,25 @@ def test_a_malformed_server_url_is_skipped() -> None:
     }
     found = operations(document)
     assert found[0].target == "http://127.0.0.1:3000/hook"
+
+
+def test_a_server_url_with_an_invalid_port_is_skipped() -> None:
+    document = {
+        "openapi": "3.1.0",
+        "servers": [
+            {"url": "http://127.0.0.1:notaport"},
+            {"url": "http://127.0.0.1:70000"},
+            {"url": "http://127.0.0.1:3000"},
+        ],
+        "paths": {"/hook": {"post": {}}},
+    }
+    found = operations(document)
+    assert found[0].target == "http://127.0.0.1:3000/hook"
+
+
+def test_a_base_url_with_an_invalid_port_produces_no_target() -> None:
+    document = {"openapi": "3.1.0", "paths": {"/hook": {"post": {}}}}
+    for base_url in ("http://127.0.0.1:notaport", "http://127.0.0.1:70000"):
+        found = operations(document, base_url)
+        assert len(found) == 1
+        assert found[0].target is None
