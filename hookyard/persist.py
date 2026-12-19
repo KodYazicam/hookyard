@@ -174,8 +174,10 @@ class JsonFileStore(MemoryStore):
             # The helper creates the parent only when there is something to
             # write, keeping read-only commands (export, dry-run) side-effect
             # free, and replaces the file atomically with a private mode.
-            write_text_atomic(self.path, text)
-            self._disk_signature = self._disk_signature_now()
+            # It returns the identity of exactly what it installed: stat-ing
+            # the path afterwards could record a writer that replaced the
+            # file in between as ours, and the next save would erase it.
+            self._disk_signature = write_text_atomic(self.path, text)
 
     def prune(self, now: float | None = None) -> list[str]:
         removed = super().prune(now)
