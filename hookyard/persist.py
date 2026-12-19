@@ -54,6 +54,24 @@ class JsonFileStore(MemoryStore):
             return None
         return (info.st_ino, info.st_mtime_ns, info.st_size)
 
+    def _ensure_disk_unchanged(self) -> None:
+        """Refuse to replace a data file another writer changed.
+
+        Runs right before the rename (from ``write_text_atomic``), so the
+        window between the check and the replace is one syscall instead of
+        the whole serialized write.
+        """
+        if self._disk_signature_now() == self._disk_signature:
+            return
+        # Another process wrote the file after this store read it. Its
+        # changes are on disk and this snapshot does not have them: fail
+        # loudly instead of silently erasing them.
+        raise DataFileConflictError(
+            f"data file {self.path} changed on disk since it was loaded; "
+            "refusing to overwrite it. Restart the inspector to reload "
+            "the file, or re-run the command."
+        )
+
     def _read_data_file(self) -> tuple[str, DiskSignature | None]:
         """Read the data file together with the identity of what was read.
 
@@ -159,25 +177,20 @@ class JsonFileStore(MemoryStore):
             }
             # Serialize before checking the file: another process must be
             # detected for the whole time this snapshot is being prepared, not
-            # just after the last stat. The check stays as close to the write
-            # as possible.
+            # just after the last stat.
             text = json.dumps(payload)
-            if self._disk_signature_now() != self._disk_signature:
-                # Another process wrote the file after this store read it.
-                # Its changes are on disk and this snapshot does not have
-                # them: fail loudly instead of silently erasing them.
-                raise DataFileConflictError(
-                    f"data file {self.path} changed on disk since it was loaded; "
-                    "refusing to overwrite it. Restart the inspector to reload "
-                    "the file, or re-run the command."
-                )
             # The helper creates the parent only when there is something to
             # write, keeping read-only commands (export, dry-run) side-effect
-            # free, and replaces the file atomically with a private mode.
-            # It returns the identity of exactly what it installed: stat-ing
-            # the path afterwards could record a writer that replaced the
-            # file in between as ours, and the next save would erase it.
-            self._disk_signature = write_text_atomic(self.path, text)
+            # free, and replaces the file atomically with a private mode. The
+            # identity check runs through before_replace: the temporary copy
+            # is already written and fsynced, so a competing save is caught in
+            # the one syscall before the rename instead of across the whole
+            # write. It returns the identity of exactly what it installed:
+            # stat-ing the path afterwards could record a writer that replaced
+            # the file in between as ours, and the next save would erase it.
+            self._disk_signature = write_text_atomic(
+                self.path, text, before_replace=self._ensure_disk_unchanged
+            )
 
     def prune(self, now: float | None = None) -> list[str]:
         removed = super().prune(now)

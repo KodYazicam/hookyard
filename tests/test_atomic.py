@@ -56,6 +56,33 @@ def test_write_text_atomic_cleans_up_when_the_replace_fails(tmp_path, monkeypatc
     assert sorted(item.name for item in tmp_path.iterdir()) == ["document.json"]
 
 
+def test_write_text_atomic_checks_before_replacing(tmp_path) -> None:
+    path = tmp_path / "document.json"
+    path.write_text("old", encoding="utf-8")
+    seen: list[str] = []
+
+    def check() -> None:
+        # The finished temporary file is ready and the target is untouched.
+        seen.append(path.read_text(encoding="utf-8"))
+
+    write_text_atomic(path, "new", before_replace=check)
+    assert seen == ["old"]
+    assert path.read_text(encoding="utf-8") == "new"
+
+
+def test_write_text_atomic_cleans_up_when_before_replace_fails(tmp_path) -> None:
+    path = tmp_path / "document.json"
+    path.write_text("old", encoding="utf-8")
+
+    def check() -> None:
+        raise RuntimeError("changed on disk")
+
+    with pytest.raises(RuntimeError):
+        write_text_atomic(path, "new", before_replace=check)
+    assert path.read_text(encoding="utf-8") == "old"
+    assert sorted(item.name for item in tmp_path.iterdir()) == ["document.json"]
+
+
 def test_fsync_directory_ignores_a_close_error(tmp_path, monkeypatch) -> None:
     closed: list[int] = []
     real_close = os.close
