@@ -10,6 +10,7 @@ import importlib
 import io
 import ipaddress
 import json
+import os
 import socket
 import ssl
 import sys
@@ -1775,6 +1776,34 @@ def test_a_data_file_that_keeps_changing_is_reported(tmp_path, monkeypatch) -> N
     monkeypatch.setattr(JsonFileStore, "_disk_signature_now", churning)
     with pytest.raises(ValueError, match="keeps changing"):
         JsonFileStore(path)
+
+
+def test_an_in_place_rewrite_during_load_is_not_erased(tmp_path, monkeypatch) -> None:
+    from hookyard import persist
+
+    path = tmp_path / "store.json"
+    path.write_text(json.dumps({"bins": {"old": []}}), encoding="utf-8")
+    theirs = json.dumps({"bins": {"theirs": []}, "pinned": []})
+
+    real_fstat = os.fstat
+    rewritten = False
+
+    def rewriting_fstat(fd):  # type: ignore[no-untyped-def]
+        nonlocal rewritten
+        if not rewritten:
+            rewritten = True
+            # An in-place writer (cp, a shell redirect, many editors) keeps
+            # the inode and rewrites the file between the read and the
+            # identity capture.
+            path.write_text(theirs, encoding="utf-8")
+        return real_fstat(fd)
+
+    monkeypatch.setattr(persist.os, "fstat", rewriting_fstat)
+    store = JsonFileStore(path)
+    store.create_bin("mine")
+
+    # The rewritten content was loaded, not overwritten by the next save.
+    assert "theirs" in json.loads(path.read_text(encoding="utf-8"))["bins"]
 
 
 def test_a_store_keeps_saving_after_its_own_writes(tmp_path) -> None:
