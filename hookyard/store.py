@@ -164,7 +164,11 @@ class MemoryStore:
             bucket = self._bins.setdefault(record.bin_id, [])
             bucket.insert(0, record)
             del bucket[self.limit :]
-            self._prune_locked()
+            # Never prune the bin this capture just landed in: with every slot
+            # taken by pinned bins, count-based retention would drop the very
+            # record the caller is being acknowledged for. The cap is enforced
+            # again on the next capture, prune, or restart.
+            self._prune_locked(keep=record.bin_id)
         for listener in list(self._listeners):
             listener(record)
         return record
@@ -243,7 +247,7 @@ class MemoryStore:
                     return True
             return False
 
-    def _prune_candidates(self, now: float | None = None) -> list[str]:
+    def _prune_candidates(self, now: float | None = None, *, keep: str | None = None) -> list[str]:
         if self.max_bins is None and self.max_age_days is None:
             return []
 
@@ -267,12 +271,14 @@ class MemoryStore:
             # Empty bins have no activity; drop them before data-bearing bins,
             # then remove the least recently active data bins. Pinned bins are
             # never candidates: they still count toward max_bins, so pinning
-            # can leave fewer slots for the rest.
+            # can leave fewer slots for the rest. ``keep`` is the bin a capture
+            # just landed in: it survives its own add even when pinned bins
+            # fill the cap (the caller was already told the record exists).
             candidates = sorted(
                 (
                     (bin_id, records)
                     for bin_id, records in remaining.items()
-                    if bin_id not in self._pinned
+                    if bin_id not in self._pinned and bin_id != keep
                 ),
                 key=lambda item: (
                     _last_activity(item[1]) is not None,
@@ -288,8 +294,8 @@ class MemoryStore:
 
         return removed
 
-    def _prune_locked(self, now: float | None = None) -> list[str]:
-        removed = self._prune_candidates(now)
+    def _prune_locked(self, now: float | None = None, *, keep: str | None = None) -> list[str]:
+        removed = self._prune_candidates(now, keep=keep)
         for bin_id in removed:
             del self._bins[bin_id]
         return removed

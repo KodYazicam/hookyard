@@ -145,7 +145,9 @@ hookyard --data-file ./hookyard.json --max-bins 20 --max-age-days 7
   pruning never leaves partial JSON.
 - Pinned bins are never removed, by count or by age (see [Pin bins](#pin-bins)).
   They still count toward `--max-bins`, so pinning can leave fewer slots for
-  the rest; if every bin is pinned, nothing is removed.
+  the rest; if every bin is pinned, nothing is removed. A capture is never
+  pruned by its own arrival: when pinned bins fill the cap, the new bin is
+  kept and the cap is applied again on the next capture (or at startup).
 - Both options are off by default. Zero, negative, and non-numeric values fail
   at startup.
 - The inspector, `hookyard prune`, and the MCP `prune_bins` tool share these
