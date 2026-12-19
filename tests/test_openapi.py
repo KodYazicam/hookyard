@@ -186,6 +186,17 @@ def test_load_spec_reports_invalid_yaml(tmp_path) -> None:
         load_spec(path)
 
 
+@pytest.mark.parametrize("stamp", ["999999999999999999999-01-01", "0000-01-01"])
+def test_load_spec_reports_a_timestamp_yaml_cannot_build(tmp_path, stamp) -> None:
+    # PyYAML's timestamp constructor raises AttributeError or ValueError, not
+    # YAMLError, for a date it cannot represent: it must not reach the CLI as
+    # a traceback.
+    path = tmp_path / "spec.yaml"
+    path.write_text(f"openapi: '3.1.0'\nstamp: !!timestamp {stamp}\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="not valid YAML"):
+        load_spec(path)
+
+
 def test_load_spec_explains_missing_yaml_support(tmp_path, monkeypatch) -> None:
     path = tmp_path / "spec.yaml"
     path.write_text("openapi: '3.1.0'", encoding="utf-8")
