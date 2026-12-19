@@ -193,6 +193,9 @@ def _target(
 def _join(base: str, path: str) -> str | None:
     try:
         parts = urlsplit(base)
+        # urlsplit() accepts a non-numeric or out-of-range port; only .port
+        # raises, and a target with such a port can never be replayed.
+        _ = parts.port
     except ValueError:
         # A malformed server URL (for example an unbalanced IPv6 bracket)
         # cannot address anything; behave like a non-http server.
@@ -226,6 +229,9 @@ def _server_url(doc: dict[str, Any], item: dict[str, Any], operation: dict[str, 
                 )
             try:
                 parts = urlsplit(url)
+                # Accessing .port rejects a non-numeric or out-of-range
+                # port that urlsplit() alone would accept.
+                _ = parts.port
             except ValueError:
                 # Malformed server URLs are skipped like non-http ones.
                 continue
