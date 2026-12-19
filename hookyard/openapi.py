@@ -101,6 +101,11 @@ def _parse_yaml(text: str, file: Path) -> Any:
         raise ValueError(f"{file} is not valid YAML: {error}") from error
     except RecursionError:
         raise ValueError(f"{file} is nested too deeply to parse") from None
+    except (AttributeError, OverflowError, ValueError) as error:
+        # PyYAML's timestamp constructor raises these instead of YAMLError for
+        # a date it cannot build: AttributeError when the value does not match
+        # its pattern, ValueError for year 0, OverflowError for a huge year.
+        raise ValueError(f"{file} is not valid YAML: {error}") from error
 
 
 def operations(doc: dict[str, Any], base_url: str | None = None) -> list[Operation]:
