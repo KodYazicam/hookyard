@@ -9,7 +9,7 @@ from fastapi.testclient import TestClient
 from hookyard import mcp
 from hookyard.app import create_app
 from hookyard.cli import main as cli_main
-from hookyard.persist import JsonFileStore
+from hookyard.persist import DataFileConflictError, JsonFileStore
 from hookyard.store import MemoryStore, new_record
 
 DAY = 86_400.0
@@ -289,6 +289,19 @@ def test_cli_pin_reports_a_data_file_error(tmp_path, capsys) -> None:
     # A directory is readable as a path but fails like any other I/O error.
     assert cli_main(["pin", "demo", "--data-file", str(tmp_path)]) == 2
     assert "error:" in capsys.readouterr().err
+
+
+def test_cli_pin_reports_a_data_file_conflict(tmp_path, capsys, monkeypatch) -> None:
+    path = tmp_path / "store.json"
+    _seed(path, ["demo"])
+
+    def conflict(self, bin_id):
+        raise DataFileConflictError("data file changed on disk; refusing to overwrite it")
+
+    monkeypatch.setattr(JsonFileStore, "pin", conflict)
+
+    assert cli_main(["pin", "demo", "--data-file", str(path)]) == 2
+    assert "changed on disk" in capsys.readouterr().err
 
 
 def test_prune_keeps_and_reports_pinned_bins(tmp_path, capsys) -> None:

@@ -7,6 +7,18 @@ from pathlib import Path
 from .atomic import write_text_atomic
 from .store import MemoryStore, RequestRecord, record_from_dict
 
+DiskSignature = tuple[int, int, int]
+
+
+class DataFileConflictError(ValueError):
+    """The data file changed on disk since this store read or wrote it.
+
+    Another process saved it - a second inspector, an offline command such as
+    ``hookyard pin``, or an MCP archive tool - so writing this store's
+    in-memory snapshot would erase that change. It subclasses ValueError so
+    every caller that already reports a bad data file reports this one too.
+    """
+
 
 class JsonFileStore(MemoryStore):
     """MemoryStore that snapshots bins to a JSON file after every mutation."""
@@ -24,13 +36,26 @@ class JsonFileStore(MemoryStore):
         # Serializes whole-file writes without holding the store lock across
         # the I/O: readers only wait for the short in-memory snapshot.
         self._write_lock = threading.Lock()
+        # Identity of the file this store last read or wrote. A save refuses
+        # to run when it no longer matches: another process changed the file
+        # and this snapshot would silently erase its changes.
+        self._disk_signature: DiskSignature | None = None
         self._load()
         self.prune()
+
+    def _disk_signature_now(self) -> DiskSignature | None:
+        """Identify the data file on disk, or None when it does not exist."""
+        try:
+            info = self.path.stat()
+        except FileNotFoundError:
+            return None
+        return (info.st_ino, info.st_mtime_ns, info.st_size)
 
     def _load(self) -> None:
         if not self.path.exists():
             return
         text = self.path.read_text(encoding="utf-8")
+        self._disk_signature = self._disk_signature_now()
         if not text.strip():
             return
         try:
@@ -94,6 +119,15 @@ class JsonFileStore(MemoryStore):
         # only while copying the record references: serializing large bodies
         # and the fsync'd write must not block reads or captures.
         with self._write_lock:
+            if self._disk_signature_now() != self._disk_signature:
+                # Another process wrote the file after this store read it.
+                # Its changes are on disk and this snapshot does not have
+                # them: fail loudly instead of silently erasing them.
+                raise DataFileConflictError(
+                    f"data file {self.path} changed on disk since it was loaded; "
+                    "refusing to overwrite it. Restart the inspector to reload "
+                    "the file, or re-run the command."
+                )
             with self._lock:
                 bins = {bin_id: list(records) for bin_id, records in self._bins.items()}
                 pinned = sorted(self._pinned)
@@ -108,6 +142,7 @@ class JsonFileStore(MemoryStore):
             # write, keeping read-only commands (export, dry-run) side-effect
             # free, and replaces the file atomically with a private mode.
             write_text_atomic(self.path, json.dumps(payload))
+            self._disk_signature = self._disk_signature_now()
 
     def prune(self, now: float | None = None) -> list[str]:
         removed = super().prune(now)

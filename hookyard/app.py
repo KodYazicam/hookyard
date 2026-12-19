@@ -29,6 +29,7 @@ from .curl import DEFAULT_TARGET as DEFAULT_CURL_TARGET
 from .curl import curl_command
 from .diff import diff_requests
 from .openapi import Operation, match_operation, operations
+from .persist import DataFileConflictError
 from .presets import ReplayPreset
 from .replay import pretty_json, replay
 from .share import render_share
@@ -346,6 +347,13 @@ def create_app(
             {"detail": jsonable_encoder(_renderable_errors(exc.errors()))},
             status_code=422,
         )
+
+    @app.exception_handler(DataFileConflictError)
+    async def data_file_conflict(request: Request, exc: DataFileConflictError) -> Response:
+        # Another process rewrote the data file, so this in-memory snapshot is
+        # stale and nothing was saved. Reads keep working; a capture answers
+        # 500 so the sender retries after the operator restarts the inspector.
+        return SafeJSONResponse({"error": str(exc)}, status_code=500)
 
     if STATIC.exists():
         app.mount("/static", StaticFiles(directory=STATIC), name="static")
