@@ -5,6 +5,17 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.12.1] - 2026-12-19
+
+A capture-safety patch. An acknowledged webhook is no longer discarded by retention, and `hookyard tail` reports an unencodable filter instead of tracing back.
+
+Related: [#221 - fix: keep the bin a capture just landed in when pruning](https://github.com/KodYazicam/hookyard/pull/221), [#223 - fix: report an unencodable tail filter instead of crashing](https://github.com/KodYazicam/hookyard/pull/223).
+
+### Fixed
+
+- Count-based retention no longer prunes the bin that just received a capture. With every `--max-bins` slot taken by pinned bins, the catch URL answered `200` with the record id and removed the bin in the same call, so the id answered `404`. The cap now yields to the accepted capture and is applied again on the next capture, prune, or restart. ([#221](https://github.com/KodYazicam/hookyard/pull/221), closes [#220](https://github.com/KodYazicam/hookyard/issues/220))
+- `hookyard tail` reports a bin id, `--q`, or `--method` that UTF-8 cannot encode (a lone surrogate from argv or JSON) as `error: … is not valid UTF-8 text` with exit `1`, instead of raising `UnicodeEncodeError` from `urllib.parse.quote`. ([#223](https://github.com/KodYazicam/hookyard/pull/223), closes [#222](https://github.com/KodYazicam/hookyard/issues/222))
+
 ## [1.12.0] - 2026-12-19
 
 A sharing release. A static HTML snapshot is now round-trip: it embeds the same versioned archive as `hookyard export`, so one file reads in a browser and loads back into an inspector.
