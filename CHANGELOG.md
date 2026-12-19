@@ -5,6 +5,32 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.12.4] - 2026-12-19
+
+A hardening patch. Two untrusted-input scans are linear again, and the data file, the curl command, preset validation, and OpenAPI reference handling each keep or report what they should.
+
+Related: [#229 - fix: match OpenAPI path segments without backtracking](https://github.com/KodYazicam/hookyard/pull/229), [#231 - fix: report an unbuildable YAML timestamp instead of crashing](https://github.com/KodYazicam/hookyard/pull/231), [#233 - fix: show a body change that only touches line terminators](https://github.com/KodYazicam/hookyard/pull/233), [#235 - fix: name the preset when its target URL cannot be parsed](https://github.com/KodYazicam/hookyard/pull/235), [#237 - fix: resolve every valid local JSON Pointer form](https://github.com/KodYazicam/hookyard/pull/237), [#239 - fix: find the embedded archive without rescanning the input](https://github.com/KodYazicam/hookyard/pull/239), [#241 - fix: answer a data-file conflict during import as a 500](https://github.com/KodYazicam/hookyard/pull/241), [#243 - fix: record the identity the save installed, not the path's](https://github.com/KodYazicam/hookyard/pull/243), [#245 - fix: keep a NUL body and header line breaks out of the curl command](https://github.com/KodYazicam/hookyard/pull/245).
+
+### Fixed
+
+- OpenAPI path segments are matched by walking their literals instead of building a `[^/]+` regex per parameter. A segment with several adjacent parameters backtracked exponentially (1601 characters took 1.5 s) and `/api/bins/{bin}/{id}/openapi` ran it on the event loop, so one long captured path froze the inspector. ([#229](https://github.com/KodYazicam/hookyard/pull/229), closes [#228](https://github.com/KodYazicam/hookyard/issues/228))
+
+- A YAML spec carrying a date PyYAML cannot build (`!!timestamp 0000-01-01`) crashed `hookyard --openapi` with a traceback: its timestamp constructor raises `AttributeError`, `ValueError`, or `OverflowError` instead of `YAMLError`. All of them now report the usual `<file> is not valid YAML` error. ([#231](https://github.com/KodYazicam/hookyard/pull/231), closes [#230](https://github.com/KodYazicam/hookyard/issues/230))
+
+- The request diff reported a changed body but rendered an empty unified diff when two bodies differed only in line terminators (`"hello\n"` vs `"hello"`, CRLF vs LF). It falls back to a repr of the exact texts instead of hiding the change. ([#233](https://github.com/KodYazicam/hookyard/pull/233), closes [#232](https://github.com/KodYazicam/hookyard/issues/232))
+
+- A preset whose target URL cannot be parsed (`http://[::1`) reported a bare `Invalid IPv6 URL`, and an invalid port passed validation until the replay. Both are now `preset '<name>' target must be an http(s) URL`. ([#235](https://github.com/KodYazicam/hookyard/pull/235), closes [#234](https://github.com/KodYazicam/hookyard/issues/234))
+
+- `$ref` resolution follows every valid local JSON Pointer now: array indexes (`#/.../oneOf/0`), percent-encoded tokens (`#/Foo%20Bar`), and the document root (`#`). The value they pointed at used to be silently lost. ([#237](https://github.com/KodYazicam/hookyard/pull/237), closes [#236](https://github.com/KodYazicam/hookyard/issues/236))
+
+- The embedded share archive is located with two `str.find` calls instead of a lazy DOTALL regex that rescanned to the end of the input at every marker. A crafted snapshot froze the inspector (86 KB took 1.1 s, quadratic). A marker without a closing tag now says so instead of "no embedded archive". ([#239](https://github.com/KodYazicam/hookyard/pull/239), closes [#238](https://github.com/KodYazicam/hookyard/issues/238))
+
+- A data-file conflict during `POST /api/bins/import` answered `400` because `DataFileConflictError` is a `ValueError`; it now answers the same JSON `500` as every other route. ([#241](https://github.com/KodYazicam/hookyard/pull/241), closes [#240](https://github.com/KodYazicam/hookyard/issues/240))
+
+- After a save, the store recorded the identity of whatever the path pointed at, so a writer that replaced the file in that window (which includes the directory fsync) was recorded as the store's own and erased by the next save. `write_text_atomic` returns the identity it installed, captured from the temporary descriptor before the rename. ([#243](https://github.com/KodYazicam/hookyard/pull/243), closes [#242](https://github.com/KodYazicam/hookyard/issues/242))
+
+- Copy as cURL truncated a body containing NUL, which no shell can pass in an argument, and a CR/LF header value split into extra headers. A NUL body is piped byte-exactly through `printf` into `--data-binary @-`, and CR/LF/NUL in header fields are flattened to spaces. ([#245](https://github.com/KodYazicam/hookyard/pull/245), closes [#244](https://github.com/KodYazicam/hookyard/issues/244))
+
 ## [1.12.3] - 2026-12-19
 
 A data-file safety patch. A writer that replaces the data file while another process loads or saves it is no longer silently erased.
