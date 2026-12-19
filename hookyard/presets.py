@@ -65,7 +65,12 @@ def load_presets(path: str | Path) -> list[ReplayPreset]:
         if not isinstance(target, str) or not target.strip():
             raise ValueError(f"preset {name!r} needs a target URL")
         target = target.strip()
-        parts = urlsplit(target)
+        try:
+            parts = urlsplit(target)
+            # .port validates the number: urlsplit alone accepts "h:notaport".
+            _ = parts.port
+        except ValueError:
+            raise ValueError(f"preset {name!r} target must be an http(s) URL") from None
         if parts.scheme not in {"http", "https"} or not parts.netloc:
             raise ValueError(f"preset {name!r} target must be an http(s) URL")
         sign = entry.get("sign")

@@ -114,6 +114,16 @@ def test_load_presets(tmp_path) -> None:
             "must be an http\\(s\\) URL",
         ),
         (
+            # An unbalanced bracket used to escape as a bare "Invalid IPv6 URL".
+            json.dumps({"presets": [{"name": "x", "target": "http://[::1"}]}),
+            "must be an http\\(s\\) URL",
+        ),
+        (
+            # urlsplit accepts this; the port is only validated when read.
+            json.dumps({"presets": [{"name": "x", "target": "http://h:notaport/x"}]}),
+            "must be an http\\(s\\) URL",
+        ),
+        (
             json.dumps(
                 {
                     "presets": [
