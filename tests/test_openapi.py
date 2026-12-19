@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import sys
+import time
 
 import pytest
 from fastapi.testclient import TestClient
@@ -11,6 +12,7 @@ from hookyard.cli import build_parser
 from hookyard.openapi import (
     _example_from_schema,
     _resolve,
+    _segment_matches,
     load_spec,
     match_operation,
     operations,
@@ -413,6 +415,26 @@ def test_match_operation_keeps_document_order_on_a_tie() -> None:
     found = operations(doc)
     # Equal parameter count and literal length: the first declaration wins.
     assert match_operation(found, "get", "/y/x").operation_id == "first"
+
+
+def test_segment_matching_handles_several_wildcards_in_one_segment() -> None:
+    assert _segment_matches("{a}{b}{c}Z", "abcdefZ")
+    assert _segment_matches("{a}-{b}-{c}Z", "a-b-cZ")
+    assert _segment_matches("x{a}y{b}z", "xaybz")
+    # A wildcard takes at least one character, so the literal needs room.
+    assert not _segment_matches("{a}ab{b}", "ab")
+    assert not _segment_matches("{a}{b}{c}Z", "abcdef")
+    # A wildcard never crosses a segment boundary.
+    assert not _segment_matches("{a}", "a/b")
+
+
+def test_segment_matching_is_linear_on_a_long_segment() -> None:
+    # Several adjacent wildcards used to backtrack exponentially: 1601
+    # characters took over a second, so an 8 KB capture path blocked the
+    # event loop for minutes. The no-match case explores every split.
+    started = time.perf_counter()
+    assert not _segment_matches("{a}{b}{c}Z", "x-" * 4000)
+    assert time.perf_counter() - started < 2.0
 
 
 def test_operations_follow_chained_local_refs() -> None:

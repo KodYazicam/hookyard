@@ -293,13 +293,33 @@ def _path_matches(template: str, actual: str) -> bool:
 
 
 def _segment_matches(template: str, actual: str) -> bool:
-    pattern = ""
-    for index, part in enumerate(_PATH_PARAM_RE.split(template)):
-        if index % 2:
-            pattern += "[^/]+"
-        else:
-            pattern += re.escape(part)
-    return re.fullmatch(pattern, actual) is not None
+    """Match one path segment of a template against a captured one.
+
+    A template segment is literals separated by ``{param}`` wildcards, each
+    matching at least one character. This is matched by walking the literals
+    instead of building ``[^/]+`` regexes: several adjacent wildcards used to
+    backtrack exponentially on a long segment. The earliest occurrence of a
+    literal leaves the most room for the rest, and the wildcard that follows
+    it can absorb the difference, so a single left-to-right pass decides it.
+    """
+    if "/" in actual:
+        # A wildcard never crosses a segment boundary.
+        return False
+    literals = _PATH_PARAM_RE.split(template)[0::2]
+    if len(literals) == 1:
+        return template == actual
+    if not actual.startswith(literals[0]):
+        return False
+    pos = len(literals[0])
+    for literal in literals[1:-1]:
+        found = actual.find(literal, pos + 1)
+        if found < 0:
+            return False
+        pos = found + len(literal)
+    last = literals[-1]
+    # The last literal ends the segment, and the wildcard before it takes at
+    # least one character.
+    return actual.endswith(last) and len(actual) - len(last) > pos
 
 
 def _example_body(operation: dict[str, Any], doc: dict[str, Any]) -> tuple[str | None, str]:
