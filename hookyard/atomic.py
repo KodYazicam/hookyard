@@ -22,13 +22,17 @@ def write_text_atomic(
     *,
     encoding: str = "utf-8",
     create_parents: bool = True,
-) -> None:
+) -> tuple[int, int, int]:
     """Write ``text`` to ``path`` privately and atomically.
 
     The temporary file is created with ``mkstemp`` (O_EXCL, random name,
     0600), so a predictable name cannot be pre-created as a symlink to an
     unrelated file. It is flushed and fsynced before the replace, and the
     target directory is fsynced afterwards on a best-effort basis.
+
+    Returns the ``(inode, mtime_ns, size)`` identity of the installed file,
+    captured from the temporary descriptor before the rename: stat-ing the
+    path afterwards could record a concurrent writer's file instead.
     """
     target = Path(path)
     if create_parents:
@@ -50,12 +54,14 @@ def write_text_atomic(
             handle.write(text)
             handle.flush()
             os.fsync(handle.fileno())
+            info = os.fstat(handle.fileno())
         os.replace(temporary, target)
         _fsync_directory(target.parent)
     except BaseException:
         with contextlib.suppress(OSError):
             temporary.unlink()
         raise
+    return (info.st_ino, info.st_mtime_ns, info.st_size)
 
 
 def _fsync_directory(directory: Path) -> None:

@@ -1757,6 +1757,35 @@ def test_a_store_keeps_saving_after_its_own_writes(tmp_path) -> None:
     assert JsonFileStore(path).bins() == ["bin0", "bin1", "bin2"]
 
 
+def test_a_save_records_the_identity_it_installed(tmp_path, monkeypatch) -> None:
+    from hookyard import persist
+
+    path = tmp_path / "store.json"
+    store = JsonFileStore(path)
+    store.create_bin("demo")
+
+    real_write = persist.write_text_atomic
+    replaced = False
+
+    def racing_write(target, text, **kwargs):  # type: ignore[no-untyped-def]
+        nonlocal replaced
+        signature = real_write(target, text, **kwargs)
+        if not replaced:
+            replaced = True
+            # Another writer replaces the file right after this save, before
+            # the store remembers what it wrote.
+            real_write(target, json.dumps({"bins": {"theirs": []}, "pinned": []}))
+        return signature
+
+    monkeypatch.setattr(persist, "write_text_atomic", racing_write)
+    store.create_bin("second")
+    with pytest.raises(DataFileConflictError):
+        store.create_bin("third")
+
+    # The other writer's file was never overwritten.
+    assert set(json.loads(path.read_text(encoding="utf-8"))["bins"]) == {"theirs"}
+
+
 def test_api_reports_a_data_file_conflict(tmp_path) -> None:
     path = tmp_path / "store.json"
     store = JsonFileStore(path)
