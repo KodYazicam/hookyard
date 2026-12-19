@@ -845,7 +845,7 @@ def _pin_command(argv: list[str]) -> int:
         else:
             changed = store.pin(args.bin)
             print(f"pinned {name}" if changed else f"{name} was already pinned")
-    except OSError as error:
+    except (OSError, ValueError) as error:
         _err(error)
         return 2
     return 0
@@ -883,7 +883,7 @@ def _purge_command(argv: list[str]) -> int:
         return 2
     try:
         removed = store.remove_bin(args.bin)
-    except OSError as error:
+    except (OSError, ValueError) as error:
         _err(error)
         return 2
     if not removed:

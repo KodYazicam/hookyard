@@ -676,6 +676,7 @@ Full policy: [SECURITY.md](./SECURITY.md).
 | UI 401 | Open `/?token=…` or send `Authorization: Bearer`. |
 | UI empty | Wrong bin name; click **Open bin**. WS needs same origin (and token query if set). |
 | History gone | In-memory. Expected after restart unless `--data-file`; retention may also have pruned old bins. |
+| `changed on disk since it was loaded` | Another process wrote the data file (a second inspector, `hookyard pin/import/prune`, or an MCP archive tool) while this inspector was running. The inspector refuses to overwrite that change: restart it to reload the file, and stop it before running offline commands that write the same file. |
 | Old bins disappeared | Retention is active. Raise `--max-bins` / `--max-age-days` or remove them. |
 | `body too large` | Payload > 1 MB. |
 

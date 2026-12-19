@@ -28,7 +28,7 @@ from fastapi.testclient import TestClient
 from hookyard.app import Hub, _origin_allowed, create_app
 from hookyard.cli import build_parser
 from hookyard.cli import main as cli_main
-from hookyard.persist import JsonFileStore
+from hookyard.persist import DataFileConflictError, JsonFileStore
 from hookyard.presets import ReplayPreset
 from hookyard.replay import (
     MAX_RESPONSE_BODY,
@@ -1623,6 +1623,74 @@ def test_concurrent_saves_keep_every_record(tmp_path) -> None:
     for thread in threads:
         thread.join()
     assert len(JsonFileStore(path, limit=100).list("demo", limit=100)) == 40
+
+
+def test_a_save_refuses_to_erase_another_writers_change(tmp_path) -> None:
+    path = tmp_path / "store.json"
+    inspector = JsonFileStore(path)
+    inspector.create_bin("demo")
+
+    # A second process saves the same file: hookyard pin, an MCP archive
+    # tool, or another inspector.
+    other = JsonFileStore(path)
+    other.pin("demo")
+
+    with pytest.raises(DataFileConflictError, match="changed on disk"):
+        inspector.add(new_record("demo", "POST", "/hook", "", {}, "{}", "127.0.0.1"))
+
+    # The external change survives and the stale snapshot was not written.
+    reloaded = JsonFileStore(path)
+    assert reloaded.pinned_bins() == ["demo"]
+    assert reloaded.list("demo") == []
+
+
+def test_a_save_refuses_to_recreate_a_deleted_data_file(tmp_path) -> None:
+    path = tmp_path / "store.json"
+    store = JsonFileStore(path)
+    store.create_bin("demo")
+    path.unlink()
+
+    with pytest.raises(DataFileConflictError):
+        store.create_bin("other")
+
+    assert not path.exists()
+
+
+def test_a_file_created_by_another_writer_is_not_overwritten(tmp_path) -> None:
+    path = tmp_path / "store.json"
+    first = JsonFileStore(path)  # nothing on disk yet
+    second = JsonFileStore(path)
+    second.create_bin("theirs")
+
+    with pytest.raises(DataFileConflictError):
+        first.create_bin("mine")
+
+    assert JsonFileStore(path).bins() == ["theirs"]
+
+
+def test_a_store_keeps_saving_after_its_own_writes(tmp_path) -> None:
+    path = tmp_path / "store.json"
+    store = JsonFileStore(path)
+    for index in range(3):
+        store.create_bin(f"bin{index}")
+
+    assert JsonFileStore(path).bins() == ["bin0", "bin1", "bin2"]
+
+
+def test_api_reports_a_data_file_conflict(tmp_path) -> None:
+    path = tmp_path / "store.json"
+    store = JsonFileStore(path)
+    client = TestClient(create_app(store=store))
+    client.post("/api/bins", json={"id": "demo"})
+
+    other = JsonFileStore(path)
+    other.pin("demo")
+
+    res = client.post("/b/demo", content=b"{}")
+    assert res.status_code == 500
+    assert "changed on disk" in res.json()["error"]
+    # Reads still answer from memory while the operator restarts.
+    assert client.get("/api/bins").status_code == 200
 
 
 def test_capture_does_not_block_the_event_loop_on_a_slow_store() -> None:
