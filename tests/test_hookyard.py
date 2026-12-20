@@ -2504,6 +2504,21 @@ def test_replay_rejects_a_target_with_an_invalid_port() -> None:
         assert result["body"] == "target must be http(s)"
 
 
+def test_replay_rejects_a_target_with_credentials() -> None:
+    record = new_record("demo", "POST", "/hook", "", {}, "{}", "127.0.0.1")
+    for target in (
+        "http://user:pass@127.0.0.1:9/hook",
+        "http://user@127.0.0.1:9/hook",
+        "http://:pass@127.0.0.1:9/hook",
+    ):
+        # The host check passes (127.0.0.1) but urllib resolves the whole
+        # netloc, so the replay could only fail with an opaque error.
+        result = replay(record, target)
+        assert result["ok"] is False
+        assert result["status"] == 0
+        assert result["body"].startswith("target must not contain credentials")
+
+
 def test_replay_endpoint_audits_a_malformed_target() -> None:
     app = create_app()
     client = TestClient(app)
