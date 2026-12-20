@@ -671,11 +671,10 @@ def create_app(
             # read and its serialization run in the threadpool.
             if bin_id not in store.bins():
                 return SafeJSONResponse({"error": "not found"}, status_code=404)
-            # Read the real count: a data file may hold more records than the
-            # capture cap, and an export that stops at the cap would silently
-            # drop the rest.
-            count, _ = store.stats(bin_id)
-            records = store.list(bin_id, limit=count)
+            # One snapshot: a count read separately could belong to a moment
+            # before a capture while the records below belong to after it,
+            # silently dropping the oldest record from the archive.
+            records = store.snapshot(bin_id)
             try:
                 payload = export_payload(bin_id, records)
             except ArchiveError as error:
@@ -703,11 +702,12 @@ def create_app(
             # produce a document far larger than the payloads themselves.
             if bin_id not in store.bins():
                 return SafeJSONResponse({"error": "not found"}, status_code=404)
-            # The capture cap is not a read cap: a data file may hold more
-            # records than a bin keeps, and the snapshot must not drop them.
-            count, _ = store.stats(bin_id)
-            max_items = count if requested is None else min(requested, count)
-            records = store.list(bin_id, limit=max_items)
+            # One snapshot, for the same reason as the export: the capture
+            # cap is not a read cap, and a count read separately could drop
+            # the oldest record when a capture lands in between.
+            records = store.snapshot(bin_id)
+            if requested is not None:
+                records = records[:requested]
             filename = re.sub(r"[^A-Za-z0-9._-]", "_", bin_id)[:64] or "bin"
             return HTMLResponse(
                 render_share(bin_id, records, redact=redact),

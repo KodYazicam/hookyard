@@ -229,6 +229,16 @@ class MemoryStore:
                 return 0, None
             return len(records), max(record.created_at for record in records)
 
+    def snapshot(self, bin_id: str) -> list[RequestRecord]:
+        """Return a copy of the whole bin, taken under one lock.
+
+        A caller that needs every record must not combine ``stats()`` with
+        ``list()``: a capture between the two makes the list shorter than the
+        bin, silently dropping its oldest record.
+        """
+        with self._lock:
+            return list(self._bins.get(bin_id, []))
+
     def clear(self, bin_id: str) -> int:
         with self._lock:
             if bin_id not in self._bins:
