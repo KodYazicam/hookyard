@@ -17,6 +17,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import Headers
+from starlette.routing import get_route_path
 from starlette.types import Message, Receive, Scope, Send
 
 from . import __version__
@@ -359,7 +360,7 @@ class BodyLimitMiddleware:
         self.exempt_prefixes = exempt_prefixes
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        if scope["type"] != "http" or scope["path"].startswith(self.exempt_prefixes):
+        if scope["type"] != "http" or get_route_path(scope).startswith(self.exempt_prefixes):
             await self.app(scope, receive, send)
             return
         for name, value in scope["headers"]:
@@ -481,7 +482,10 @@ def create_app(
 
     @app.middleware("http")
     async def auth_gate(request: Request, call_next):  # type: ignore[no-untyped-def]
-        path = request.url.path
+        # The router matches against the path minus the mount prefix; prefix
+        # decisions (public catch URLs, API auth) must use the same path or a
+        # deployment under a subpath silently skips them.
+        path = get_route_path(request.scope)
         if path.startswith("/b/") or path == "/health":
             return await call_next(request)
         if path.startswith("/static/"):
@@ -543,8 +547,11 @@ def create_app(
         # responses too: the most recently added middleware runs first.
         # Captured payloads and token-bearing pages must not be cached, and a
         # URL that carries ?token= must not leak through a Referer header.
+        # Read the route path before call_next: the router's Mount rewrites
+        # scope["root_path"] in place, so afterwards it no longer names this route.
+        path = get_route_path(request.scope)
         response = await call_next(request)
-        if not request.url.path.startswith("/static/"):
+        if not path.startswith("/static/"):
             response.headers.setdefault("Cache-Control", "no-store")
             response.headers.setdefault("Referrer-Policy", "no-referrer")
             response.headers.setdefault("X-Content-Type-Options", "nosniff")
