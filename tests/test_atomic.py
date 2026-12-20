@@ -32,6 +32,14 @@ def test_write_text_atomic_replaces_an_existing_file(tmp_path) -> None:
     assert path.read_text(encoding="utf-8") == "new"
 
 
+def test_write_text_atomic_accepts_a_name_at_the_length_limit(tmp_path) -> None:
+    # A legal NAME_MAX (255-byte) file name: the temporary prefix must fit
+    # next to it, or every save dies with ENAMETOOLONG.
+    path = tmp_path / ("a" * 251 + ".txt")
+    write_text_atomic(path, "long name")
+    assert path.read_text(encoding="utf-8") == "long name"
+
+
 def test_write_text_atomic_does_not_follow_a_predictable_tmp_symlink(tmp_path) -> None:
     victim = tmp_path / "victim.txt"
     victim.write_text("keep me", encoding="utf-8")
