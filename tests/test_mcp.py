@@ -471,10 +471,10 @@ def test_request_rejects_oversized_responses(
 @pytest.mark.parametrize(
     "payload",
     [
-        # json.loads raises these two as ValueError (int-digit limit) and
-        # RecursionError, not JSONDecodeError.
+        # json.loads raises this as ValueError (int-digit limit), not
+        # JSONDecodeError. (Deep nesting raises RecursionError only on some
+        # versions: 3.14 parses it.)
         b'{"x": ' + b"1" * 5000 + b"}",
-        b"[" * 10_000 + b"]" * 10_000,
     ],
 )
 def test_request_reports_unparseable_json(monkeypatch: pytest.MonkeyPatch, payload: bytes) -> None:

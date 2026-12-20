@@ -146,11 +146,11 @@ def test_fetch_requests_reports_http_errors() -> None:
     "payload",
     [
         b"not json",
-        # json.loads raises these three as UnicodeDecodeError, ValueError
-        # (int-digit limit), and RecursionError, not JSONDecodeError.
+        # json.loads raises these as UnicodeDecodeError and ValueError (the
+        # int-digit limit), not JSONDecodeError. (Deep nesting raises
+        # RecursionError only on some versions: 3.14 parses it.)
         b"\xff\xfe not json",
         b'{"x": ' + b"1" * 5000 + b"}",
-        b"[" * 10_000 + b"]" * 10_000,
     ],
 )
 def test_fetch_requests_rejects_invalid_json(payload: bytes) -> None:
