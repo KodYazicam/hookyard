@@ -5,6 +5,16 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.12.15] - 2026-12-20
+
+A subpath-deployment patch. Prefix checks now match the path the router matches, so `--root-path` can no longer skip the API token or break catch URLs.
+
+Related: [#319 - fix: match prefix checks against the route path under a root path](https://github.com/KodYazicam/hookyard/pull/319).
+
+### Fixed
+
+- Served under a subpath, `scope["path"]` carries the mount prefix while the router matches without it, so every prefix decision tested the wrong path: with a root path of `/b` the auth gate took `/b/api/...` for a public catch URL and accepted tokenless API writes even with `--token` set, and with `/hookyard` catch URLs and static assets answered 401. The auth gate, the body-limit exemption, and the response hardening now use `get_route_path(scope)`; the hardening reads it before routing because `Mount` rewrites `scope["root_path"]` in place. ([#319](https://github.com/KodYazicam/hookyard/pull/319), closes [#318](https://github.com/KodYazicam/hookyard/issues/318))
+
 ## [1.12.14] - 2026-12-20
 
 A hardening patch. A cross-origin web page can no longer write to the tokenless API, and `tail` no longer reprints a request that re-enters the window before its first poll.
