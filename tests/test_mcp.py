@@ -587,6 +587,19 @@ def test_mcp_export_and_import_round_trip(tmp_path, monkeypatch: pytest.MonkeyPa
     assert rows[0].signatures == {"github": True}
 
 
+def test_mcp_export_refuses_to_overwrite_the_data_file(
+    tmp_path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The archive replace used to destroy the store it had just read.
+    source = tmp_path / "source.json"
+    _seed_store(source)
+    monkeypatch.setenv("HOOKYARD_DATA_FILE", str(source))
+    before = source.read_bytes()
+    with pytest.raises(RuntimeError, match="must not be the data file"):
+        mcp.export_bin("demo", str(source))
+    assert source.read_bytes() == before
+
+
 def test_mcp_import_conflict_refuses_then_renames(
     tmp_path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

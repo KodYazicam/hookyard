@@ -8,6 +8,7 @@ secrets), so treat them like the data file itself.
 from __future__ import annotations
 
 import json
+import os
 import re
 from collections.abc import Iterable
 from dataclasses import dataclass
@@ -44,6 +45,20 @@ _EMBED_END = "</script>"
 
 class ArchiveError(ValueError):
     """A malformed, unsupported, or unwritable archive."""
+
+
+def same_file(left: str | Path, right: str | Path) -> bool:
+    """Whether two paths name the same file, also when it does not exist yet.
+
+    Archiving and sharing read a data file and then replace an output path:
+    when both name the same file, the replace destroys the store. ``resolve``
+    catches the not-yet-created case, ``samefile`` a symlink or hardlink that
+    only exists on disk.
+    """
+    try:
+        return os.path.samefile(left, right)
+    except OSError:
+        return Path(left).resolve() == Path(right).resolve()
 
 
 def extract_embedded_archive(text: Any) -> Any | None:

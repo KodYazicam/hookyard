@@ -418,6 +418,21 @@ def test_export_reports_a_corrupt_data_file(tmp_path, capsys) -> None:
     assert not output.exists()
 
 
+@pytest.mark.parametrize("through", ["path", "symlink"])
+def test_export_refuses_to_overwrite_the_data_file(tmp_path, capsys, through: str) -> None:
+    # -o naming the data file used to replace the store with the archive:
+    # every other bin and all pins were silently gone, exit code 0.
+    path = tmp_path / "store.json"
+    _seed(path)
+    before = path.read_bytes()
+    output = path if through == "path" else tmp_path / "alias.json"
+    if through == "symlink":
+        output.symlink_to(path)
+    assert cli_main(["export", "demo", "-o", str(output), "--data-file", str(path)]) == 2
+    assert "must not be the data file" in capsys.readouterr().err
+    assert path.read_bytes() == before
+
+
 def test_archive_with_an_overflowing_created_at_fails_cleanly(tmp_path) -> None:
     path = tmp_path / "archive.json"
     path.write_text(

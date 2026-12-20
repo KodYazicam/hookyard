@@ -189,6 +189,17 @@ def test_cli_share_rejects_unknown_bin_and_bad_limit(tmp_path, capsys) -> None:
     assert "not found" in capsys.readouterr().err
 
 
+def test_cli_share_refuses_to_overwrite_the_data_file(tmp_path, capsys) -> None:
+    # -o naming the data file used to replace the store with the HTML page.
+    data_file = tmp_path / "store.json"
+    store = JsonFileStore(data_file)
+    store.add(_record())
+    before = data_file.read_bytes()
+    assert cli_main(["share", "demo", "-o", str(data_file), "--data-file", str(data_file)]) == 2
+    assert "must not be the data file" in capsys.readouterr().err
+    assert data_file.read_bytes() == before
+
+
 def test_share_endpoint_downloads_html() -> None:
     store = MemoryStore()
     store.add(_record())

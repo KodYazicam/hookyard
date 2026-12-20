@@ -23,6 +23,7 @@ from .archive import (
     ArchiveError,
     import_archive,
     load_archive,
+    same_file,
     write_archive,
 )
 from .client import loopback_opener
@@ -314,6 +315,8 @@ def export_bin(
     headers and bodies, so treat it as sensitive.
     """
     path = _archive_data_file(data_file)
+    if same_file(output, path):
+        raise RuntimeError("output must not be the data file; choose another path")
     try:
         store = JsonFileStore(path)
     except (OSError, ValueError) as error:

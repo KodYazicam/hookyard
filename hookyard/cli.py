@@ -207,11 +207,15 @@ def _archive_command(command: str, argv: list[str]) -> int:
         ArchiveError,
         import_archive,
         load_archive,
+        same_file,
         write_archive,
     )
     from .persist import JsonFileStore
 
     if command == "export":
+        if same_file(args.output, args.data_file):
+            _err("--output must not be the data file; choose another path")
+            return 2
         try:
             store = JsonFileStore(args.data_file)
         except (OSError, ValueError) as error:
@@ -295,9 +299,13 @@ def _share_command(argv: list[str]) -> int:
         print("error: --limit must be >= 1", file=sys.stderr)
         return 2
 
+    from .archive import same_file
     from .persist import JsonFileStore
     from .share import write_share
 
+    if same_file(args.output, args.data_file):
+        _err("--output must not be the data file; choose another path")
+        return 2
     try:
         store = JsonFileStore(args.data_file)
     except (OSError, ValueError) as error:
