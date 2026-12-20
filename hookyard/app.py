@@ -51,6 +51,10 @@ MAX_BODY = 1_000_000
 # route is exempt: it streams its body and stops at MAX_BODY itself.
 MAX_API_BODY = 16_000_000
 MAX_CURL_TARGET = 4096
+# How deep the echoed input of a validation error is kept. The detail only
+# helps a caller see what was wrong; a whole deeply nested body would recurse
+# as deep as the body itself.
+MAX_ERROR_DEPTH = 50
 DEFAULT_LIMIT = 100
 MAX_LIMIT = 500
 DEFAULT_AUDIT_LIMIT = 50
@@ -141,7 +145,13 @@ def _renderable_errors(errors: Any) -> Any:
     crashes on all of them instead of answering 422.
     """
 
-    def clean(value: Any) -> Any:
+    def clean(value: Any, depth: int = 0) -> Any:
+        # Past this depth the structure is no longer useful in an error
+        # message, and walking it would recurse as deep as the input: a
+        # deeply nested invalid body raised RecursionError here (and in
+        # jsonable_encoder afterwards), turning the 422 into a 500.
+        if depth > MAX_ERROR_DEPTH:
+            return "..."
         if isinstance(value, str):
             return value.encode("utf-8", "replace").decode("utf-8")
         if isinstance(value, (bytes, bytearray)):
@@ -149,9 +159,12 @@ def _renderable_errors(errors: Any) -> Any:
         if isinstance(value, float) and not math.isfinite(value):
             return repr(value)
         if isinstance(value, dict):
-            return {str(clean(key)): clean(item) for key, item in value.items()}
+            return {
+                str(clean(key, depth + 1)): clean(item, depth + 1)
+                for key, item in value.items()
+            }
         if isinstance(value, (list, tuple)):
-            return [clean(item) for item in value]
+            return [clean(item, depth + 1) for item in value]
         return value
 
     return clean(errors)
