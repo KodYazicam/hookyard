@@ -1406,6 +1406,44 @@ def test_a_proxied_write_checks_origin_against_x_forwarded_host() -> None:
     assert client.post("/api/bins", headers=headers).status_code == 403
 
 
+def test_prefix_checks_follow_the_route_under_a_root_path() -> None:
+    # uvicorn --root-path (or a reverse proxy that sets it) puts the mount
+    # prefix into scope["path"]; the router still matches without it. Auth and
+    # body-limit decisions must use the same path the router does.
+    store = MemoryStore()
+    client = TestClient(
+        create_app(store=store), base_url="http://127.0.0.1:4242", root_path="/hookyard"
+    )
+    headers = {"origin": "http://evil.example"}
+    assert client.post("/hookyard/api/bins", headers=headers).status_code == 403
+    assert store.bins() == []
+    # A same-origin write still works under the prefix.
+    assert client.post("/hookyard/api/bins").status_code == 200
+
+    token_client = TestClient(
+        create_app(store=MemoryStore(), token="secret"),
+        base_url="http://127.0.0.1:4242",
+        root_path="/hookyard",
+    )
+    # Catch URLs stay public under the prefix...
+    assert token_client.post("/hookyard/b/demo", content=b"{}").status_code == 200
+    # ...while the API and UI still require the token.
+    assert token_client.post("/hookyard/api/bins").status_code == 401
+    assert token_client.get("/hookyard/api/bins", params={"token": "secret"}).status_code == 200
+
+
+def test_a_catch_prefix_root_path_cannot_skip_api_auth() -> None:
+    # A root_path of "/b" makes the raw path of an API request start with
+    # "/b/": the public catch prefix must not be matched against it.
+    client = TestClient(
+        create_app(store=MemoryStore(), token="secret"),
+        base_url="http://127.0.0.1:4242",
+        root_path="/b",
+    )
+    assert client.post("/b/api/bins").status_code == 401
+    assert client.post("/b/api/bins", params={"token": "secret"}).status_code == 200
+
+
 def test_websocket_rejects_a_cross_origin_browser() -> None:
     client = TestClient(create_app())
     for origin in (
