@@ -5,6 +5,24 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.12.11] - 2026-12-20
+
+A data-safety patch. A save no longer deletes records it could not parse, repeated request headers are kept, and three bounded-state bugs are closed.
+
+Related: [#291 - fix: keep unparseable data-file records across a save](https://github.com/KodYazicam/hookyard/pull/291), [#293 - fix: combine repeated request headers instead of keeping the last](https://github.com/KodYazicam/hookyard/pull/293), [#295 - fix: cap the host kept in the replay audit to a DNS name length](https://github.com/KodYazicam/hookyard/pull/295), [#297 - fix: persist a bin created through ensure_bin](https://github.com/KodYazicam/hookyard/pull/297), [#299 - fix: validate a retention configuration before applying any of it](https://github.com/KodYazicam/hookyard/pull/299).
+
+### Fixed
+
+- A record the data file cannot parse is skipped at load, but the next save rewrote the whole file from the filtered snapshot and permanently deleted it - including its captured payload. The raw entries are now kept and written back after their bin's records; an explicit clear or removal of the bin drops them. ([#291](https://github.com/KodYazicam/hookyard/pull/291), closes [#290](https://github.com/KodYazicam/hookyard/issues/290))
+
+- A repeated request header was collapsed to its last value (`dict(headers.items())`): `X-A: one` + `X-A: two` was captured as `two`, and `Cookie: a=1` + `Cookie: b=2` as `b=2`, so the inspector showed and replayed less than the sender sent. Repeats are combined with `, ` (RFC 9110) and cookies with `; ` (RFC 6265). ([#293](https://github.com/KodYazicam/hookyard/pull/293), closes [#292](https://github.com/KodYazicam/hookyard/issues/292))
+
+- The bounded replay audit kept the full host name of a target: a megabyte-long host inside the API body cap was retained in each of 200 entries. It is capped at 253 characters, the longest DNS name. ([#295](https://github.com/KodYazicam/hookyard/pull/295), closes [#294](https://github.com/KodYazicam/hookyard/issues/294))
+
+- `JsonFileStore.ensure_bin` was the one mutator it did not override, so the bin existed only in memory and a following `create_bin` saw it and skipped the save too. It persists now, and `create_bin` delegates to it. ([#297](https://github.com/KodYazicam/hookyard/pull/297), closes [#296](https://github.com/KodYazicam/hookyard/issues/296))
+
+- `configure_retention` assigned `max_bins` before validating `max_age_days`, so a rejected configuration left the store half-changed. Both values are validated first. ([#299](https://github.com/KodYazicam/hookyard/pull/299), closes [#298](https://github.com/KodYazicam/hookyard/issues/298))
+
 ## [1.12.10] - 2026-12-20
 
 A hardening patch. Archiving can no longer overwrite the data file it reads, shared OpenAPI examples are bounded, a binary signing secret verifies instead of crashing the capture, and an unparseable inspector response is reported cleanly.
