@@ -2605,3 +2605,21 @@ def test_api_keeps_ordinary_unicode() -> None:
 
     assert response.status_code == 200
     assert response.json()["requests"][0]["body"] == "şifre 👍 日本語"
+
+
+def test_repeated_request_headers_are_combined() -> None:
+    # dict(headers.items()) kept only the last value of a repeated field.
+    client = TestClient(create_app())
+    client.post(
+        "/b/demo",
+        content=b"{}",
+        headers=[
+            ("x-a", "one"),
+            ("x-a", "two"),
+            ("cookie", "a=1"),
+            ("cookie", "b=2"),
+        ],
+    )
+    headers = client.get("/api/bins/demo").json()["requests"][0]["headers"]
+    assert headers["x-a"] == "one, two"
+    assert headers["cookie"] == "a=1; b=2"
