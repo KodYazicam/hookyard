@@ -244,15 +244,55 @@ def test_follow_reports_an_interval_too_large_for_sleep() -> None:
         tail.follow("demo", interval=1e300, fetch=lambda *_a, **_k: [], sleep=overflow)
 
 
-def test_recent_ids_keeps_only_ids_in_the_latest_window() -> None:
+def test_recent_ids_keeps_window_ids_and_raises_a_history_floor() -> None:
     seen = tail._RecentIds()
-    for ident in ("a", "b", "c"):
-        seen.add(ident)
-    seen.retain(["b", "c", "d"])
+    seen.add("a")
+    seen.retain([{"id": "a", "created_at": 10}, {"id": "b", "created_at": 20}])
+    assert "a" in seen
+    # retain() only prunes: "b" was never marked as printed.
+    assert "b" not in seen
+    seen.retain([{"id": "b", "created_at": 20}, {"id": "c", "created_at": 30}])
     assert "a" not in seen
-    assert "b" in seen
-    assert "c" in seen
-    assert "d" not in seen
+    # The floor is the newest oldest-row, so rows at or below it are history.
+    assert seen.is_history({"id": "a", "created_at": 10})
+    assert seen.is_history({"id": "x", "created_at": 20})
+    assert not seen.is_history({"id": "x", "created_at": 21})
+    # A row without a usable timestamp is never guessed to be history.
+    assert not seen.is_history({"id": "x"})
+    assert not seen.is_history({"id": "x", "created_at": "yesterday"})
+
+
+def test_follow_does_not_reprint_a_row_that_reenters_after_a_delete() -> None:
+    # A small window stands in for the API's newest-REQUEST_LIMIT one.
+    window = [
+        {"id": "newest", "method": "POST", "path": "/hook", "created_at": 40},
+        {"id": "middle", "method": "POST", "path": "/hook", "created_at": 30},
+        {"id": "oldest", "method": "POST", "path": "/hook", "created_at": 20},
+    ]
+    polls = 0
+
+    def fetch(*_args, **_kwargs):
+        return list(window)
+
+    def mutate(_interval: float) -> None:
+        nonlocal polls
+        polls += 1
+        if polls == 1:
+            # A new request arrives and pushes the oldest row out.
+            window.insert(0, {"id": "fresh", "method": "POST", "path": "/hook", "created_at": 50})
+            window.pop()
+        elif polls == 2:
+            # Deleting the newest row brings the old row back into the
+            # window: it existed before tail started and must not print.
+            window.pop(0)
+        else:
+            raise KeyboardInterrupt
+
+    lines: list[str] = []
+    with pytest.raises(KeyboardInterrupt):
+        tail.follow("demo", output=lines.append, fetch=fetch, sleep=mutate)
+    printed = [line.rsplit("[", 1)[1].rstrip("]") for line in lines]
+    assert printed == ["fresh"]
 
 
 def test_follow_does_not_reprint_requests_that_leave_the_api_window() -> None:
