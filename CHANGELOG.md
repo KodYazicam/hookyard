@@ -5,6 +5,26 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.12.10] - 2026-12-20
+
+A hardening patch. Archiving can no longer overwrite the data file it reads, shared OpenAPI examples are bounded, a binary signing secret verifies instead of crashing the capture, and an unparseable inspector response is reported cleanly.
+
+Related: [#280 - fix: refuse an archive output that names the data file](https://github.com/KodYazicam/hookyard/pull/280), [#281 - fix: format app.py and make the nested-body test version-independent](https://github.com/KodYazicam/hookyard/pull/281), [#283 - fix: bound shared OpenAPI example values by their expanded size](https://github.com/KodYazicam/hookyard/pull/283), [#285 - fix: encode a binary signing secret as the bytes it came from](https://github.com/KodYazicam/hookyard/pull/285), [#287 - fix: report every unparseable inspector response as invalid JSON](https://github.com/KodYazicam/hookyard/pull/287), [#289 - fix: resolve a path parameter schema before reading its example](https://github.com/KodYazicam/hookyard/pull/289).
+
+### Fixed
+
+- `export`, `share`, and MCP `export_bin` accepted an output path that names the data file and atomically replaced the store with the archive or HTML, exiting 0: every other bin and all pins were silently gone. All three now refuse up front (`samefile`, so a symlink or hardlink is caught too) and leave the data file untouched. ([#280](https://github.com/KodYazicam/hookyard/pull/280), closes [#279](https://github.com/KodYazicam/hookyard/issues/279))
+
+- A shared YAML node in an OpenAPI example bypassed `MAX_EXAMPLE_VALUES`: literal `example`/`default`/`const`/`enum` values were reported as one JSON value and media-type examples were not checked at all, while `json.dumps` expands a DAG once per reference. A 474-byte spec became a 10.8 MB body (215 MB at depth 20). Literal examples are counted with a memo per container (linear, a cycle counts as over the cap) and dropped past the cap, like schema-built examples. ([#283](https://github.com/KodYazicam/hookyard/pull/283), closes [#282](https://github.com/KodYazicam/hookyard/issues/282))
+
+- A signing secret that is not valid UTF-8 (argv and environ decode binary bytes with `surrogateescape`) raised `UnicodeEncodeError` inside the capture handler, so every webhook to that inspector answered 500. Secrets are encoded back with `surrogateescape`, so a binary HMAC key verifies against its bytes and a wrong signature is simply `False`. ([#285](https://github.com/KodYazicam/hookyard/pull/285), closes [#284](https://github.com/KodYazicam/hookyard/issues/284))
+
+- `hookyard tail` and the MCP client caught only `json.JSONDecodeError` around `json.loads`, so a response that failed with `UnicodeDecodeError`, an int-digit-limit `ValueError`, or `RecursionError` escaped as a traceback. All are reported as the documented `hookyard returned invalid JSON` now. ([#287](https://github.com/KodYazicam/hookyard/pull/287), closes [#286](https://github.com/KodYazicam/hookyard/issues/286))
+
+- A path parameter whose `schema` is a local `$ref` was never resolved, so the suggested replay target kept the literal `{param}` placeholder. The schema is resolved through the document first, like every other reference. ([#289](https://github.com/KodYazicam/hookyard/pull/289), closes [#288](https://github.com/KodYazicam/hookyard/issues/288))
+
+- CI is green again: `app.py` is ruff-formatted and the nested-body test raises the recursion limit around its request instead of assuming the interpreter default, so it proves the 422 handler on Python 3.10 too. ([#281](https://github.com/KodYazicam/hookyard/pull/281), closes [#278](https://github.com/KodYazicam/hookyard/issues/278))
+
 ## [1.12.9] - 2026-12-20
 
 A robustness patch. A deeply nested invalid body answers 422 again, export and share read one consistent snapshot, and an empty header survives Copy as cURL.
