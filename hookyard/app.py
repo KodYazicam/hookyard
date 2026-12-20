@@ -16,6 +16,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
+from starlette.datastructures import Headers
 from starlette.types import Message, Receive, Scope, Send
 
 from . import __version__
@@ -115,6 +116,25 @@ def _cookie_value_ok(token: str) -> bool:
     header instead of being remembered in a cookie.
     """
     return bool(COOKIE_VALUE_RE.fullmatch(token))
+
+
+def _combined_headers(headers: Headers) -> dict[str, str]:
+    """Header fields as one mapping, repeats combined as HTTP defines.
+
+    ``dict(headers.items())`` kept only the last value of a repeated field, so
+    a capture (and its replay) silently carried less than the sender sent.
+    RFC 9110 joins repeated fields with ``, ``; ``Cookie`` repeats are joined
+    with ``; `` (RFC 6265).
+    """
+    combined: dict[str, str] = {}
+    for name, value in headers.items():
+        key = name.lower()
+        if key in combined:
+            separator = "; " if key == "cookie" else ", "
+            combined[key] = f"{combined[key]}{separator}{value}"
+        else:
+            combined[key] = value
+    return combined
 
 
 class SafeJSONResponse(JSONResponse):
@@ -947,7 +967,7 @@ def create_app(
         body = b"".join(chunks)
         if bin_id not in store.bins():
             await run_in_threadpool(store.create_bin, bin_id)
-        headers = dict(request.headers.items())
+        headers = _combined_headers(request.headers)
         signatures = inspect_headers(body, headers, secrets, hmac_header)
         record = new_record(
             bin_id=bin_id,
