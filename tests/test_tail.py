@@ -142,10 +142,20 @@ def test_fetch_requests_reports_http_errors() -> None:
         server.server_close()
 
 
-def test_fetch_requests_rejects_invalid_json() -> None:
+@pytest.mark.parametrize(
+    "payload",
+    [
+        b"not json",
+        # json.loads raises these three as UnicodeDecodeError, ValueError
+        # (int-digit limit), and RecursionError, not JSONDecodeError.
+        b"\xff\xfe not json",
+        b'{"x": ' + b"1" * 5000 + b"}",
+        b"[" * 10_000 + b"]" * 10_000,
+    ],
+)
+def test_fetch_requests_rejects_invalid_json(payload: bytes) -> None:
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self) -> None:
-            payload = b"not json"
             self.send_response(200)
             self.send_header("content-length", str(len(payload)))
             self.end_headers()

@@ -468,6 +468,33 @@ def test_request_rejects_oversized_responses(
         mcp.health()
 
 
+@pytest.mark.parametrize(
+    "payload",
+    [
+        # json.loads raises these two as ValueError (int-digit limit) and
+        # RecursionError, not JSONDecodeError.
+        b'{"x": ' + b"1" * 5000 + b"}",
+        b"[" * 10_000 + b"]" * 10_000,
+    ],
+)
+def test_request_reports_unparseable_json(monkeypatch: pytest.MonkeyPatch, payload: bytes) -> None:
+    monkeypatch.setenv("HOOKYARD_URL", "http://127.0.0.1:4242")
+
+    class FakeResponse:
+        def __enter__(self) -> FakeResponse:
+            return self
+
+        def __exit__(self, *args: object) -> bool:
+            return False
+
+        def read(self, size: int = -1) -> bytes:
+            return payload
+
+    monkeypatch.setattr(mcp, "_open_url", lambda request, timeout=10: FakeResponse())
+    with pytest.raises(RuntimeError, match="invalid JSON"):
+        mcp.health()
+
+
 def test_list_presets_passthrough(monkeypatch: pytest.MonkeyPatch) -> None:
     payload = {"presets": [{"name": "local", "target": "http://127.0.0.1:1", "sign": None}]}
     monkeypatch.setattr(mcp, "_get", lambda path: payload)
