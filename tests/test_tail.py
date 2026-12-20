@@ -295,6 +295,36 @@ def test_follow_does_not_reprint_a_row_that_reenters_after_a_delete() -> None:
     assert printed == ["fresh"]
 
 
+def test_follow_does_not_reprint_a_row_that_reenters_before_the_first_poll() -> None:
+    # The very first poll has no history floor yet unless the initial window
+    # raises one: a delete right after start must not make an older row look
+    # new.
+    window = [
+        {"id": "newest", "method": "POST", "path": "/hook", "created_at": 40},
+        {"id": "oldest", "method": "POST", "path": "/hook", "created_at": 20},
+    ]
+    calls = 0
+
+    def fetch(*_args, **_kwargs):
+        nonlocal calls
+        calls += 1
+        snapshot = list(window)
+        if calls == 1:
+            # Between the initial read and the first poll, the newest row is
+            # deleted, so an older row re-enters the window.
+            window.pop(0)
+            window.append({"id": "ancient", "method": "POST", "path": "/hook", "created_at": 1})
+        return snapshot
+
+    def stop(_interval: float) -> None:
+        raise KeyboardInterrupt
+
+    lines: list[str] = []
+    with pytest.raises(KeyboardInterrupt):
+        tail.follow("demo", output=lines.append, fetch=fetch, sleep=stop)
+    assert lines == []
+
+
 def test_follow_does_not_reprint_requests_that_leave_the_api_window() -> None:
     # A bin at the API window size: every new request pushes the oldest row out.
     window = [
