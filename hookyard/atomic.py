@@ -45,9 +45,12 @@ def write_text_atomic(
     target = Path(path)
     if create_parents:
         target.parent.mkdir(parents=True, exist_ok=True)
+    # mkstemp appends a random suffix, so the prefix only has to identify the
+    # file, not repeat the whole target name: a target at NAME_MAX (255 bytes
+    # on Linux) would otherwise make the temporary name too long to create.
     descriptor, temporary_name = tempfile.mkstemp(
         dir=target.parent,
-        prefix=f".{target.name}.",
+        prefix=f".{target.name[:32]}.",
         suffix=".tmp",
     )
     temporary = Path(temporary_name)
