@@ -111,8 +111,12 @@ class MemoryStore:
         max_bins: int | None = None,
         max_age_days: float | None = None,
     ) -> None:
-        self.max_bins = _validate_max_bins(max_bins)
-        self.max_age_days = _validate_max_age_days(max_age_days)
+        # Validate both before assigning: a rejected value must not leave the
+        # store half-configured.
+        checked_bins = _validate_max_bins(max_bins)
+        checked_age = _validate_max_age_days(max_age_days)
+        self.max_bins = checked_bins
+        self.max_age_days = checked_age
 
     def create_bin(self, bin_id: str | None = None) -> str:
         return self.ensure_bin(bin_id)[0]

@@ -279,3 +279,11 @@ def test_cli_wires_flags_and_env_into_the_store(tmp_path, monkeypatch) -> None:
 def test_resolve_retention_rejects_an_overflowing_age() -> None:
     with pytest.raises(ValueError, match="max-age-days"):
         resolve_retention(max_age_days=10**400)
+
+
+def test_a_rejected_retention_configuration_changes_nothing() -> None:
+    store = MemoryStore(max_bins=5)
+    with pytest.raises(ValueError):
+        store.configure_retention(max_bins=1, max_age_days=-1)
+    assert store.max_bins == 5
+    assert store.max_age_days is None
