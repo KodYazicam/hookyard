@@ -72,6 +72,24 @@ def test_export_payload_rejects_a_dot_segment_bin() -> None:
         archive.export_payload("..", [])
 
 
+def test_export_payload_refuses_a_record_the_importer_rejects() -> None:
+    # A data file is loaded non-strictly, so a bin can hold a record that
+    # strict import refuses: the archive must fail loudly, not write a file
+    # hookyard itself cannot read back.
+    record = _record("demo")
+    record.id = "diff"  # reserved by the API
+    with pytest.raises(archive.ArchiveError, match="reserved by the API"):
+        archive.export_payload("demo", [record])
+
+
+def test_export_payload_refuses_duplicate_request_ids() -> None:
+    first = _record("demo")
+    second = _record("demo")
+    second.id = first.id
+    with pytest.raises(archive.ArchiveError, match="duplicate request id"):
+        archive.export_payload("demo", [first, second])
+
+
 def test_export_import_round_trip(tmp_path) -> None:
     source_path = tmp_path / "source.json"
     source = _seed(source_path)

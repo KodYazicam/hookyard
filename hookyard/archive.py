@@ -108,13 +108,22 @@ def export_payload(
         raise ArchiveError(f"invalid 'bin' {bin_id!r}; must match [A-Za-z0-9._-]{{1,64}}")
     if bin_id in DOT_SEGMENT_IDS:
         raise ArchiveError(f"invalid 'bin' {bin_id!r}; a dot segment is not addressable")
-    return {
+    payload = {
         "format": ARCHIVE_FORMAT,
         "version": ARCHIVE_VERSION,
         "bin": bin_id,
         "exported_at": exported_at or datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "requests": [record.to_dict() for record in records],
     }
+    # Validate with the importer's own rules. A data file is loaded
+    # non-strictly, so a bin can hold a record (a reserved id, a duplicate id)
+    # that strict import refuses: writing it would produce an archive that
+    # hookyard itself cannot read back.
+    try:
+        parse_archive(payload)
+    except ArchiveError as error:
+        raise ArchiveError(f"cannot export bin {bin_id!r}: {error}") from error
+    return payload
 
 
 def write_archive(path: str | Path, bin_id: str, records: Iterable[RequestRecord]) -> None:
