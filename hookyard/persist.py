@@ -214,6 +214,16 @@ class JsonFileStore(MemoryStore):
                 self.path, text, before_replace=self._ensure_disk_unchanged
             )
 
+    def _prune_locked(self, now: float | None = None, *, keep: str | None = None) -> list[str]:
+        # Retention removes the bin itself, so its unparseable leftovers must
+        # go with it: kept, they would be written into the next bin that
+        # reuses the name. This runs under the store lock, like every other
+        # access to _unparsed.
+        removed = super()._prune_locked(now, keep=keep)
+        for bin_id in removed:
+            self._unparsed.pop(bin_id, None)
+        return removed
+
     def prune(self, now: float | None = None) -> list[str]:
         removed = super().prune(now)
         if removed:

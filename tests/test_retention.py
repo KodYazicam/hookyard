@@ -162,6 +162,41 @@ def test_prune_rewrites_a_valid_data_file(tmp_path) -> None:
     assert not path.with_suffix(".json.tmp").exists()
 
 
+def test_a_pruned_bin_leaves_no_unparsed_records_for_a_reused_name(tmp_path) -> None:
+    path = tmp_path / "store.json"
+    now = time.time()
+    path.write_text(
+        json.dumps(
+            {
+                "bins": {
+                    "old": [
+                        # Rejected at load, kept for the next save.
+                        {"id": 5, "body": "payload from the pruned bin"},
+                        {
+                            "id": "good",
+                            "method": "POST",
+                            "path": "/hook",
+                            "headers": {},
+                            "body": "",
+                            "created_at": now - 2 * DAY,
+                            "size": 0,
+                        },
+                    ]
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+    store = JsonFileStore(path, max_age_days=1)
+    assert store.bins() == []
+
+    fresh = _record("old", now)
+    store.add(fresh)
+
+    raw = json.loads(path.read_text(encoding="utf-8"))
+    assert [item.get("id") for item in raw["bins"]["old"]] == [fresh.id]
+
+
 def test_retention_keeps_the_per_bin_request_limit() -> None:
     now = time.time()
     store = MemoryStore(limit=1, max_bins=2)
