@@ -220,11 +220,16 @@ class JsonFileStore(MemoryStore):
             self._save()
         return removed
 
-    def create_bin(self, bin_id: str | None = None) -> str:
-        ident, created = self.ensure_bin(bin_id)
+    def ensure_bin(self, bin_id: str | None = None) -> tuple[str, bool]:
+        # The one mutator MemoryStore offers besides the overridden ones:
+        # persisting here keeps the file in step however the bin is created.
+        ident, created = super().ensure_bin(bin_id)
         if created:
             self._save()
-        return ident
+        return ident, created
+
+    def create_bin(self, bin_id: str | None = None) -> str:
+        return self.ensure_bin(bin_id)[0]
 
     def add(self, record: RequestRecord) -> RequestRecord:
         result = super().add(record)
