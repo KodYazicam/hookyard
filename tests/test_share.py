@@ -316,6 +316,14 @@ def test_share_without_an_addressable_bin_id_has_no_archive() -> None:
     assert "carries its archive" not in document
 
 
+def test_share_with_an_unimportable_record_has_no_archive() -> None:
+    record = _record()
+    record.id = "diff"  # reserved by the API
+    document = share.render_share("demo", [record])
+    assert extract_embedded_archive(document) is None
+    assert "carries its archive" not in document
+
+
 def test_import_endpoint_accepts_a_share_snapshot_as_text() -> None:
     document = share.render_share("demo", [_record()])
     client = TestClient(create_app(store=MemoryStore()))
