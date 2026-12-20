@@ -403,6 +403,50 @@ def test_shared_schema_dag_builds_each_example_once() -> None:
     assert len(found) == 1
 
 
+def _shared_example(depth: int) -> list:
+    """A DAG like a YAML anchor: 2**depth values behind ``depth`` lists."""
+    value: list = [0]
+    for _ in range(depth):
+        value = [value, value]
+    return value
+
+
+def test_a_shared_media_example_is_dropped_past_the_size_cap() -> None:
+    # json.dumps expands a shared node once per reference: without a size
+    # check a 474-byte YAML spec became a 10.8 MB body. 2**15 is past the cap.
+    doc = spec()
+    doc["paths"]["/webhooks/stripe"]["post"]["requestBody"] = {
+        "content": {"application/json": {"example": _shared_example(15)}}
+    }
+    assert operations(doc)[0].body is None
+
+
+def test_a_shared_schema_example_is_bounded() -> None:
+    doc = spec()
+    doc["paths"]["/webhooks/stripe"]["post"]["requestBody"] = {
+        "content": {
+            "application/json": {
+                "schema": {
+                    "type": "object",
+                    "properties": {"v": {"example": _shared_example(15)}},
+                }
+            }
+        }
+    }
+    body = operations(doc)[0].body or ""
+    assert len(body) < 1000
+
+
+def test_a_shared_example_within_the_cap_is_kept() -> None:
+    doc = spec()
+    doc["paths"]["/webhooks/stripe"]["post"]["requestBody"] = {
+        "content": {"application/json": {"example": _shared_example(5)}}
+    }
+    body = operations(doc)[0].body
+    assert body is not None
+    assert body.count("0") == 32
+
+
 def test_match_operation_literal_templated_and_method() -> None:
     found = operations(spec())
     assert match_operation(found, "post", "/webhooks/stripe").operation_id == ("stripeWebhook")

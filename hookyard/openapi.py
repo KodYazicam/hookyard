@@ -362,6 +362,10 @@ def _example_body(operation: dict[str, Any], doc: dict[str, Any]) -> tuple[str |
                     break
     if value is None and "schema" in media:
         value = _example_from_schema(media["schema"], doc, cache={})
+    if value is not None and _value_count(value, MAX_EXAMPLE_VALUES) > MAX_EXAMPLE_VALUES:
+        # A shared YAML node expands once per reference when serialized; drop
+        # an example past the same cap the schema path applies.
+        value = None
     if value is None:
         return None, content_type
     try:
@@ -381,6 +385,41 @@ def _example_from_schema(
 ) -> Any:
     value, _size = _example_with_size(schema, doc, depth, seen, cache)
     return value
+
+
+def _value_count(value: Any, limit: int) -> int:
+    """Count the JSON values ``value`` serializes to, at most ``limit + 1``.
+
+    YAML anchors make a parsed document a DAG, and json.dumps expands a shared
+    node once per reference: a 474-byte spec became an 11 MB body. A memo per
+    distinct container keeps the count linear in the document, and a cycle
+    (which YAML can build) counts as over the limit instead of looping.
+    """
+    counts: dict[int, int] = {}
+    active: set[int] = set()
+
+    def count(node: Any) -> int:
+        if not isinstance(node, (dict, list, tuple)):
+            return 1
+        key = id(node)
+        if key in counts:
+            return counts[key]
+        if key in active:
+            return limit + 1
+        active.add(key)
+        total = 1
+        for child in node.values() if isinstance(node, dict) else node:
+            total += count(child)
+            if total > limit:
+                break
+        active.discard(key)
+        counts[key] = limit + 1 if total > limit else total
+        return counts[key]
+
+    try:
+        return count(value)
+    except RecursionError:
+        return limit + 1
 
 
 def _example_with_size(
@@ -424,10 +463,10 @@ def _example_resolved(
 ) -> tuple[Any, int]:
     for key in ("example", "default", "const"):
         if key in schema and schema[key] is not None:
-            return schema[key], 1
+            return schema[key], _value_count(schema[key], MAX_EXAMPLE_VALUES)
     enum = schema.get("enum")
     if isinstance(enum, list) and enum:
-        return enum[0], 1
+        return enum[0], _value_count(enum[0], MAX_EXAMPLE_VALUES)
 
     all_of = schema.get("allOf")
     if isinstance(all_of, list) and all_of:
