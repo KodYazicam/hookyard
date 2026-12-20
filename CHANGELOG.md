@@ -5,6 +5,20 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.12.8] - 2026-12-20
+
+A read-limit and URL-validation patch. The API export and share no longer stop at the capture cap, and replay and curl targets with an invalid port are rejected up front.
+
+Related: [#267 - fix: skip an OpenAPI server URL with an invalid port](https://github.com/KodYazicam/hookyard/pull/267), [#269 - fix: read a bin past the capture limit in the API export and share](https://github.com/KodYazicam/hookyard/pull/269), [#271 - fix: reject a replay or curl target with an invalid port](https://github.com/KodYazicam/hookyard/pull/271).
+
+### Fixed
+
+- An OpenAPI server URL with a non-numeric or out-of-range port was offered as a replay target because only the scheme and netloc were checked; `.port` is parsed now, so such a server is skipped like any other malformed URL. ([#267](https://github.com/KodYazicam/hookyard/pull/267), closes [#266](https://github.com/KodYazicam/hookyard/issues/266))
+
+- `GET /api/bins/{id}/export` and `GET /api/bins/{id}/share` read through the 500-record capture cap even though a data file may hold more per bin, so an export of a 600-record bin quietly held 500 and even an explicit share limit was clamped to the cap. Both read the real count from `store.stats(bin)` now, like the offline commands fixed in #261. ([#269](https://github.com/KodYazicam/hookyard/pull/269), closes [#268](https://github.com/KodYazicam/hookyard/issues/268))
+
+- `replay()` and the `curl` endpoint accepted a target with a non-numeric or out-of-range port (`http://h:notaport`), so a replay ended as an opaque `replay failed` and the curl snippet was unusable. Both touch `.port` now, like every other URL entry point, and answer the usual `target must be http(s)` / `400` instead. ([#271](https://github.com/KodYazicam/hookyard/pull/271), closes [#270](https://github.com/KodYazicam/hookyard/issues/270))
+
 ## [1.12.7] - 2026-12-19
 
 A hardening patch. API request bodies are bounded, two data-file races and one import race are closed, a shared OpenAPI schema no longer explodes, and offline reads no longer stop at the capture cap.
