@@ -7,6 +7,17 @@ import secrets as random_secrets
 import time
 
 
+def _secret_bytes(secret: str) -> bytes:
+    """The bytes a secret stands for, also when it is not valid UTF-8.
+
+    argv and environ are decoded with ``surrogateescape``, so a binary secret
+    (a valid HMAC key) arrives as lone surrogates: strict encoding would raise
+    while a webhook is captured. Re-encoding the same way recovers the bytes
+    the user passed.
+    """
+    return secret.encode("utf-8", "surrogateescape")
+
+
 def _eq(left: str, right: str) -> bool:
     if len(left) != len(right):
         return False
@@ -30,7 +41,7 @@ def _fresh(timestamp: int, tolerance: int) -> bool:
 def verify_github(body: bytes, signature_header: str | None, secret: str) -> bool:
     if not signature_header or not secret:
         return False
-    digest = hmac.new(secret.encode(), body, hashlib.sha256).hexdigest()
+    digest = hmac.new(_secret_bytes(secret), body, hashlib.sha256).hexdigest()
     expected = f"sha256={digest}"
     return _eq(expected, signature_header)
 
@@ -62,7 +73,7 @@ def verify_stripe(
     if not _fresh(ts, tolerance):
         return False
     signed = f"{timestamp}.".encode() + body
-    digest = hmac.new(secret.encode(), signed, hashlib.sha256).hexdigest()
+    digest = hmac.new(_secret_bytes(secret), signed, hashlib.sha256).hexdigest()
     return any(_eq(digest, signature) for signature in signatures)
 
 
@@ -82,7 +93,7 @@ def verify_slack(
     if not _fresh(ts, tolerance):
         return False
     basestring = b"v0:" + timestamp.encode("utf-8") + b":" + body
-    digest = "v0=" + hmac.new(secret.encode(), basestring, hashlib.sha256).hexdigest()
+    digest = "v0=" + hmac.new(_secret_bytes(secret), basestring, hashlib.sha256).hexdigest()
     return _eq(digest, signature)
 
 
@@ -165,7 +176,7 @@ def verify_hmac(body: bytes, signature: str | None, secret: str) -> bool:
     sig = signature.strip()
     if not sig.isascii():
         return False
-    digest = hmac.new(secret.encode(), body, hashlib.sha256).digest()
+    digest = hmac.new(_secret_bytes(secret), body, hashlib.sha256).digest()
     return _eq(digest.hex(), sig) or _eq(base64.b64encode(digest).decode(), sig)
 
 
@@ -182,7 +193,7 @@ _MISSING_SECRET = {
 def sign_github(body: bytes, secret: str, timestamp: float | None = None) -> dict[str, str]:
     if not secret:
         raise ValueError(_MISSING_SECRET["github"])
-    digest = hmac.new(secret.encode(), body, hashlib.sha256).hexdigest()
+    digest = hmac.new(_secret_bytes(secret), body, hashlib.sha256).hexdigest()
     return {"X-Hub-Signature-256": f"sha256={digest}"}
 
 
@@ -190,7 +201,7 @@ def sign_stripe(body: bytes, secret: str, timestamp: float | None = None) -> dic
     if not secret:
         raise ValueError(_MISSING_SECRET["stripe"])
     ts = str(int(timestamp if timestamp is not None else time.time()))
-    digest = hmac.new(secret.encode(), f"{ts}.".encode() + body, hashlib.sha256).hexdigest()
+    digest = hmac.new(_secret_bytes(secret), f"{ts}.".encode() + body, hashlib.sha256).hexdigest()
     return {"Stripe-Signature": f"t={ts},v1={digest}"}
 
 
@@ -199,7 +210,7 @@ def sign_slack(body: bytes, secret: str, timestamp: float | None = None) -> dict
         raise ValueError(_MISSING_SECRET["slack"])
     ts = str(int(timestamp if timestamp is not None else time.time()))
     basestring = b"v0:" + ts.encode() + b":" + body
-    digest = "v0=" + hmac.new(secret.encode(), basestring, hashlib.sha256).hexdigest()
+    digest = "v0=" + hmac.new(_secret_bytes(secret), basestring, hashlib.sha256).hexdigest()
     return {"X-Slack-Request-Timestamp": ts, "X-Slack-Signature": digest}
 
 
@@ -223,7 +234,7 @@ def sign_svix(body: bytes, secret: str, timestamp: float | None = None) -> dict[
 def sign_hmac(body: bytes, secret: str, header: str = "x-signature") -> dict[str, str]:
     if not secret:
         raise ValueError(_MISSING_SECRET["hmac"])
-    digest = hmac.new(secret.encode(), body, hashlib.sha256).hexdigest()
+    digest = hmac.new(_secret_bytes(secret), body, hashlib.sha256).hexdigest()
     return {header: digest}
 
 

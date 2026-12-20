@@ -71,6 +71,20 @@ def test_github_signature() -> None:
     assert not verify_github(body, "sha256=short", secret)
 
 
+def test_a_binary_secret_is_verified_as_its_bytes() -> None:
+    # argv and environ are decoded with surrogateescape, so b"\xff\xfe"
+    # arrives as lone surrogates; strict UTF-8 encoding raised during capture.
+    body = b'{"ok":true}'
+    raw = b"\xff\xfe"
+    secret = raw.decode("utf-8", "surrogateescape")
+    digest = hmac.new(raw, body, hashlib.sha256).hexdigest()
+    assert verify_github(body, f"sha256={digest}", secret)
+    assert not verify_github(body, "sha256=dead", secret)
+    client = TestClient(create_app(secrets={"github": secret}))
+    captured = client.post("/b/demo", content=body, headers={"X-Hub-Signature-256": "sha256=dead"})
+    assert captured.status_code == 200
+
+
 def test_stripe_signature() -> None:
     body = b'{"id":"evt"}'
     secret = _signing_secret()
