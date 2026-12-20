@@ -52,6 +52,18 @@ def _header_text(value: object) -> str:
     return str(value).translate({0: " ", ord("\r"): " ", ord("\n"): " "})
 
 
+def _header_arg(key: object, value: object) -> str:
+    """One curl ``-H`` argument.
+
+    curl reads ``Name: `` (nothing after the colon) as "remove this header",
+    so an empty value must use the ``Name;`` form to be sent as an empty
+    header instead of being dropped.
+    """
+    name = _header_text(key)
+    text = _header_text(value)
+    return f"{name};" if not text.strip() else f"{name}: {text}"
+
+
 def _header_args(headers: dict[str, str], *, redact_sensitive: bool) -> list[str]:
     args: list[str] = []
     for key, value in headers.items():
@@ -60,7 +72,7 @@ def _header_args(headers: dict[str, str], *, redact_sensitive: bool) -> list[str
             continue
         if redact_sensitive and lowered in SENSITIVE_HEADERS:
             value = REDACTED
-        args.extend(["-H", shlex.quote(f"{_header_text(key)}: {_header_text(value)}")])
+        args.extend(["-H", shlex.quote(_header_arg(key, value))])
     return args
 
 
