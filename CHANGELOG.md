@@ -5,6 +5,26 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.12.12] - 2026-12-20
+
+A robustness patch. Every member of a multi-member gzip response is decoded, an archive can no longer be written in a form its own importer rejects, and four edge cases now report a clear result instead of failing obscurely.
+
+Related: [#306 - fix: keep the temporary name under NAME_MAX for a long data-file name](https://github.com/KodYazicam/hookyard/pull/306), [#307 - fix: decode every member of a multi-member gzip response](https://github.com/KodYazicam/hookyard/pull/307), [#308 - fix: reject a replay target that carries credentials](https://github.com/KodYazicam/hookyard/pull/308), [#309 - fix: refuse to export an archive its own importer rejects](https://github.com/KodYazicam/hookyard/pull/309), [#310 - fix: keep a history floor so a re-entering tail row is not reprinted](https://github.com/KodYazicam/hookyard/pull/310), [#311 - fix: sanitize a surrogate bin id in the prune tool result](https://github.com/KodYazicam/hookyard/pull/311).
+
+### Fixed
+
+- `write_text_atomic` built its temporary prefix from the whole target name, so a legal NAME_MAX file name made every save fail with `ENAMETOOLONG`. The prefix is capped - the random mkstemp suffix already keeps it unique. ([#306](https://github.com/KodYazicam/hookyard/pull/306), closes [#305](https://github.com/KodYazicam/hookyard/issues/305))
+
+- `_decode_content` decompressed a response once, so a gzip body sent as several concatenated members kept only the first. Every member is decoded now, with the `MAX_RESPONSE_BODY` cap spanning the chain; a truncated member is treated as corrupt and keeps the original bytes. ([#307](https://github.com/KodYazicam/hookyard/pull/307), closes [#300](https://github.com/KodYazicam/hookyard/issues/300))
+
+- A replay target with userinfo (`http://user:pass@127.0.0.1:...`) passed the host check and then always failed DNS. It is rejected up front with a clear message, and a redirect to one is refused the same way. ([#308](https://github.com/KodYazicam/hookyard/pull/308), closes [#301](https://github.com/KodYazicam/hookyard/issues/301))
+
+- `export_payload` validated only the bin id, so a record that strict import refuses (a reserved id, a duplicate id - possible because data files load non-strictly) was embedded in an archive its own importer rejects. The payload is validated with the importer's rules: `hookyard export` fails loudly and `hookyard share` omits the archive block instead of claiming it. ([#309](https://github.com/KodYazicam/hookyard/pull/309), closes [#302](https://github.com/KodYazicam/hookyard/issues/302))
+
+- `hookyard tail` forgot every id that left the API window, so a delete that brought an old row back printed it as new. The oldest row of each poll now raises a monotonic history floor: rows at or below it are recognized as history when they re-enter, while memory stays bounded by the window. ([#310](https://github.com/KodYazicam/hookyard/pull/310), closes [#303](https://github.com/KodYazicam/hookyard/issues/303))
+
+- `prune_bins` returned bin ids from the data file verbatim; a lone surrogate made the MCP SDK's serializer fail after the prune was already persisted. Tool results are sanitized with `errors="replace"`, the same way `SafeJSONResponse` sanitizes API responses. ([#311](https://github.com/KodYazicam/hookyard/pull/311), closes [#304](https://github.com/KodYazicam/hookyard/issues/304))
+
 ## [1.12.11] - 2026-12-20
 
 A data-safety patch. A save no longer deletes records it could not parse, repeated request headers are kept, and three bounded-state bugs are closed.
