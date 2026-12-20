@@ -173,23 +173,50 @@ def format_request(row: dict[str, Any], *, include_body: bool) -> str:
 
 
 class _RecentIds:
-    """Ids still inside the API's newest-N window.
+    """Ids remembered from recent polls, plus a monotonic history floor.
 
-    The API never returns more than ``REQUEST_LIMIT`` rows, so an id that
-    fell out of this window cannot reappear. Keeping the set intersected with
-    the latest poll bounds it for a tail that runs for days, without assuming
-    row order (the API returns newest first) or that only the oldest request
-    leaves (a request can be deleted from the middle of a bin).
+    The API returns at most ``REQUEST_LIMIT`` rows (newest first) and a
+    request can be deleted from anywhere in a bin, so an id that leaves the
+    window can come back. Remembering every id forever would grow with every
+    captured request, so instead the oldest row of each poll raises a
+    watermark: a row at or below it is history - it existed before it could
+    have been printed - and is skipped even when a delete brings it back into
+    the window. Ids still inside the window are kept exactly, so a row is
+    printed once while it stays visible.
+
+    This assumes ``created_at`` does not decrease between captures, which is
+    what the inspector's clock gives: without that, no bounded state can tell
+    a re-entering row from a new one.
     """
 
     def __init__(self) -> None:
         self._seen: set[str] = set()
+        self._floor: int | float = float("-inf")
 
     def add(self, ident: str) -> None:
         self._seen.add(ident)
 
-    def retain(self, idents: Iterable[str]) -> None:
+    def retain(self, rows: Iterable[dict[str, Any]]) -> None:
+        """Keep only ids in ``rows`` and raise the floor to their oldest time."""
+        idents: list[str] = []
+        oldest: int | float | None = None
+        for row in rows:
+            idents.append(row["id"])
+            created = row.get("created_at")
+            if isinstance(created, bool) or not isinstance(created, (int, float)):
+                continue
+            if oldest is None or created < oldest:
+                oldest = created
+        if oldest is not None:
+            self._floor = max(self._floor, oldest)
         self._seen.intersection_update(idents)
+
+    def is_history(self, row: dict[str, Any]) -> bool:
+        """Whether ``row`` predates the newest oldest-row this tail has seen."""
+        created = row.get("created_at")
+        if isinstance(created, bool) or not isinstance(created, (int, float)):
+            return False
+        return created <= self._floor
 
     def __contains__(self, ident: object) -> bool:
         return ident in self._seen
@@ -228,15 +255,15 @@ def follow(
     while True:
         rows = fetch(base, bin_id, token, include_body=include_body, q=q, method=method)
         for row in reversed(rows):
-            if row["id"] in seen:
+            if row["id"] in seen or seen.is_history(row):
                 continue
             seen.add(row["id"])
             # ensure_ascii keeps a captured surrogate from breaking stdout.
             write(json.dumps(row) if as_json else format_request(row, include_body=include_body))
-        # Forget ids that left the window: they can never reappear. This also
-        # handles a request deleted from the middle of a bin, which a plain
-        # sliding window of the newest ids would remember incorrectly.
-        seen.retain(row["id"] for row in rows)
+        # Keep ids that are still in the window and raise the history floor to
+        # its oldest row: an id that left the window can come back after a
+        # delete, but a row at or below the floor is then recognized as old.
+        seen.retain(rows)
         if once:
             return 0
         try:
