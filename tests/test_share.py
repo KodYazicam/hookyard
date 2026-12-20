@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import html
+import json
 import os
 
 from fastapi.testclient import TestClient
@@ -219,6 +220,27 @@ def test_share_endpoint_limit_and_errors() -> None:
     assert client.get("/api/bins/missing/share").status_code == 404
     assert client.get("/api/bins/demo/share?limit=nope").status_code == 400
     assert client.get("/api/bins/demo/share?limit=0").status_code == 400
+
+
+def test_share_endpoint_reads_a_bin_past_the_capture_limit(tmp_path) -> None:
+    path = tmp_path / "store.json"
+    records = []
+    for index in range(600):
+        record = _record(path=f"/r{index}", body=str(index))
+        record.created_at = float(index)
+        records.append(record.to_dict())
+    # A data file may hold more records than the 500-record capture cap; the
+    # share snapshot must not silently shorten the bin to the cap.
+    path.write_text(json.dumps({"bins": {"demo": records}}), encoding="utf-8")
+    client = TestClient(create_app(store=JsonFileStore(path)))
+
+    default = client.get("/api/bins/demo/share")
+    assert default.status_code == 200
+    assert default.text.count('class="request"') == 600
+
+    explicit = client.get("/api/bins/demo/share?limit=1000")
+    assert explicit.status_code == 200
+    assert explicit.text.count('class="request"') == 600
 
 
 def test_share_endpoint_is_token_protected_and_sanitizes_the_filename() -> None:
