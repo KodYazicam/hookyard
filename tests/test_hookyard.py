@@ -1008,6 +1008,19 @@ def test_replay_bounds_decompressed_response_bodies() -> None:
     assert _decode_content(b"\x1f", "br") == b"\x1f"
 
 
+def test_replay_decodes_every_gzip_member() -> None:
+    # gzip allows concatenated members; decompressobj alone stops after the
+    # first one and silently truncated the rest.
+    payload = gzip.compress(b"hello") + gzip.compress(b" world")
+    assert _decode_content(payload, "gzip") == b"hello world"
+    # The cap spans the whole chain, not one member.
+    bomb = gzip.compress(b"x" * MAX_RESPONSE_BODY) + gzip.compress(b"y" * MAX_RESPONSE_BODY)
+    assert len(_decode_content(bomb, "gzip")) == MAX_RESPONSE_BODY
+    # A truncated member is corrupt: the original bytes are kept.
+    truncated = gzip.compress(b"hello")[:-2]
+    assert _decode_content(truncated, "gzip") == truncated
+
+
 def test_app_catch_and_api() -> None:
     secret = "gh"
     app = create_app(secrets={"github": secret})
