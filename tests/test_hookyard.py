@@ -1127,6 +1127,16 @@ def test_api_answers_422_for_unrenderable_invalid_bodies(
     assert res.json()["detail"][0]["input"] == shown
 
 
+def test_api_answers_422_for_a_deeply_nested_invalid_body() -> None:
+    # The validation detail echoes the invalid input. Walking it had no depth
+    # bound, so a body nested past the recursion limit raised RecursionError
+    # from the handler itself and answered 500 instead of 422.
+    client = TestClient(create_app(), raise_server_exceptions=False)
+    body = "[" * 2000 + "]" * 2000
+    res = client.post("/api/bins", content=body, headers={"content-type": "application/json"})
+    assert res.status_code == 422
+
+
 def test_api_limit_filter() -> None:
     client = TestClient(create_app())
     for i in range(5):
