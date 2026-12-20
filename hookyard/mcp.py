@@ -146,7 +146,9 @@ def _request(
         raise RuntimeError(f"cannot reach hookyard at {_base_url()} ({error})") from error
     try:
         return json.loads(body)
-    except json.JSONDecodeError as error:
+    except (ValueError, RecursionError) as error:
+        # JSONDecodeError is a ValueError; an oversized integer and deep
+        # nesting are the other two ways a body can fail to parse.
         raise RuntimeError("hookyard API returned invalid JSON") from error
 
 

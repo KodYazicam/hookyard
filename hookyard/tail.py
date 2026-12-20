@@ -114,7 +114,10 @@ def fetch_requests(
         raise TailError("hookyard response is too large")
     try:
         data = json.loads(payload)
-    except json.JSONDecodeError as error:
+    except (ValueError, RecursionError) as error:
+        # JSONDecodeError and UnicodeDecodeError are ValueErrors; an integer
+        # past the int-digit limit is a plain ValueError, and deep nesting a
+        # RecursionError. All mean the same thing: not a response we can read.
         raise TailError("hookyard returned invalid JSON") from error
     rows = data.get("requests") if isinstance(data, dict) else None
     if not isinstance(rows, list):
