@@ -248,10 +248,15 @@ def follow(
         raise TailError(f"interval must be >= {MIN_INTERVAL}")
     base = normalize_url(url)
     write = output or (lambda line: print(line, flush=True))
-    # Everything already in the bin is history: start at "now".
+    # Everything already in the bin is history: start at "now". Raising the
+    # history floor from the first window too (not just from the first poll)
+    # keeps a delete that happens right after start from reprinting an older
+    # row that re-enters the window.
     seen = _RecentIds()
-    for row in fetch(base, bin_id, token, include_body=include_body, q=q, method=method):
+    initial = fetch(base, bin_id, token, include_body=include_body, q=q, method=method)
+    for row in initial:
         seen.add(row["id"])
+    seen.retain(initial)
     while True:
         rows = fetch(base, bin_id, token, include_body=include_body, q=q, method=method)
         for row in reversed(rows):
