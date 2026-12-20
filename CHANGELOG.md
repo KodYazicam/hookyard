@@ -5,6 +5,18 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.12.14] - 2026-12-20
+
+A hardening patch. A cross-origin web page can no longer write to the tokenless API, and `tail` no longer reprints a request that re-enters the window before its first poll.
+
+Related: [#316 - fix: raise the tail history floor from the initial window](https://github.com/KodYazicam/hookyard/pull/316), [#317 - fix: refuse cross-origin writes to the API](https://github.com/KodYazicam/hookyard/pull/317).
+
+### Fixed
+
+- CORS hides a response but never stops the request, so any web page could POST to a tokenless inspector: create bins without bound, import an archive with a beacon, and then trigger a replay of a planted record - a blind SSRF proxy into the local network. Unsafe `/api` requests whose browser `Origin` does not match `Host` (or `X-Forwarded-Host` behind a proxy) now answer `403`, the same check the WebSocket feed already uses. Catch URLs, reads, and clients that send no `Origin` are unchanged. ([#317](https://github.com/KodYazicam/hookyard/pull/317), closes [#315](https://github.com/KodYazicam/hookyard/issues/315))
+
+- `hookyard tail` raised its history floor only inside the poll loop, so a delete between the initial fetch and the first poll could bring an older row back into the window and print it as new. The initial window raises the floor too. ([#316](https://github.com/KodYazicam/hookyard/pull/316), closes [#314](https://github.com/KodYazicam/hookyard/issues/314))
+
 ## [1.12.13] - 2026-12-20
 
 A data-integrity patch. Retention no longer leaves a pruned bin's unparseable records behind for a later bin that reuses its name.
