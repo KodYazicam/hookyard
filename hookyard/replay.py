@@ -227,6 +227,8 @@ class _SafeRedirectHandler(urllib.request.HTTPRedirectHandler):
         parsed = urlparse(newurl)
         if parsed.scheme not in {"http", "https"} or not parsed.netloc:
             raise urllib.error.URLError("redirect target must be http(s)")
+        if parsed.username is not None or parsed.password is not None:
+            raise urllib.error.URLError("redirect target must not contain credentials")
         allowed, reason = host_allowed(parsed.hostname or "", self.allow_remote)
         if not allowed:
             raise urllib.error.URLError(f"redirect blocked: {reason}")
@@ -386,6 +388,15 @@ def replay(
         return {"ok": False, "status": 0, "headers": {}, "body": "target must be http(s)"}
     if parsed.scheme not in {"http", "https"} or not parsed.netloc:
         return {"ok": False, "status": 0, "headers": {}, "body": "target must be http(s)"}
+    if parsed.username is not None or parsed.password is not None:
+        # urllib resolves the netloc as a host name, so userinfo can only
+        # fail DNS after passing the host check: reject it up front instead.
+        return {
+            "ok": False,
+            "status": 0,
+            "headers": {},
+            "body": "target must not contain credentials (user:pass@); send them as headers",
+        }
     hostname = parsed.hostname or ""
     allowed, reason = host_allowed(hostname, allow_remote)
     if not allowed:
