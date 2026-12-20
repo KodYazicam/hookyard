@@ -2078,6 +2078,10 @@ def test_api_reads_run_off_the_event_loop() -> None:
             self._record("list")
             return super().list(bin_id, limit=limit, q=q, method=method)
 
+        def snapshot(self, bin_id):  # type: ignore[no-untyped-def]
+            self._record("snapshot")
+            return super().snapshot(bin_id)
+
         def get(self, bin_id, request_id):  # type: ignore[no-untyped-def]
             self._record("get")
             return super().get(bin_id, request_id)
@@ -2092,8 +2096,40 @@ def test_api_reads_run_off_the_event_loop() -> None:
     assert client.get(f"/api/bins/demo/diff?left={first.id}&right={second.id}").status_code == 200
     assert client.get("/api/bins/demo/export").status_code == 200
     assert client.get("/api/bins/demo/share").status_code == 200
-    assert [name for name, _ in store.calls] == ["list", "get", "get", "get", "list", "list"]
+    assert [name for name, _ in store.calls] == [
+        "list",
+        "get",
+        "get",
+        "get",
+        "snapshot",
+        "snapshot",
+    ]
     assert [name for name, on_loop in store.calls if on_loop] == []
+
+
+@pytest.mark.parametrize("endpoint", ["export", "share"])
+def test_api_export_and_share_read_one_snapshot(endpoint: str) -> None:
+    # The count and the records used to be read in two lock acquisitions: a
+    # capture in between made the document contain the new request but drop
+    # the oldest one, which was still in the store.
+    store = MemoryStore()
+    for i in range(10):
+        record = new_record("demo", "POST", f"/old{i}", "", {}, "x", "127.0.0.1")
+        record.created_at = float(i)
+        store.add(record)
+    original_stats = store.stats
+
+    def stats_then_capture(bin_id: str) -> tuple[int, float | None]:
+        count = original_stats(bin_id)
+        store.add(new_record("demo", "POST", "/new", "", {}, "y", "127.0.0.1"))
+        return count
+
+    store.stats = stats_then_capture  # type: ignore[method-assign]
+    client = TestClient(create_app(store=store))
+    res = client.get(f"/api/bins/demo/{endpoint}")
+    assert res.status_code == 200
+    shown = res.text if endpoint == "share" else json.dumps(res.json())
+    assert "/old0" in shown
 
 
 def test_json_store_deletes_a_request_from_the_file(tmp_path) -> None:
