@@ -488,6 +488,23 @@ def test_api_export_and_import_round_trip() -> None:
     assert [row["body"] for row in restored] == ['{"ok":true}']
 
 
+def test_api_export_reads_a_bin_past_the_capture_limit(tmp_path) -> None:
+    path = tmp_path / "store.json"
+    records = []
+    for index in range(600):
+        record = _record("demo", f"/r{index}", str(index))
+        record.created_at = float(index)
+        records.append(record.to_dict())
+    # A data file may hold more records than the 500-record capture cap; the
+    # API export must not silently shorten the bin to the cap.
+    path.write_text(json.dumps({"bins": {"demo": records}}), encoding="utf-8")
+    client = TestClient(create_app(store=JsonFileStore(path)))
+
+    response = client.get("/api/bins/demo/export")
+    assert response.status_code == 200
+    assert len(response.json()["requests"]) == 600
+
+
 def test_api_export_unknown_bin_is_404() -> None:
     client = TestClient(create_app())
     assert client.get("/api/bins/missing/export").status_code == 404
