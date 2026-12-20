@@ -1182,7 +1182,14 @@ def test_api_builds_curl_for_a_captured_request() -> None:
     )
     assert "http://localhost:9000/hook" in custom.json()["curl"]
 
-    for target in ("file:///etc/passwd", "not-a-url", "http://[::1", "x" * 4097):
+    for target in (
+        "file:///etc/passwd",
+        "not-a-url",
+        "http://[::1",
+        "http://localhost:notaport/hook",
+        "http://localhost:70000/hook",
+        "x" * 4097,
+    ):
         assert (
             client.get(
                 f"/api/bins/demo/{request_id}/curl",
@@ -2381,6 +2388,17 @@ def test_replay_rejects_a_malformed_target_url() -> None:
     assert result["ok"] is False
     assert result["status"] == 0
     assert result["body"] == "target must be http(s)"
+
+
+def test_replay_rejects_a_target_with_an_invalid_port() -> None:
+    record = new_record("demo", "POST", "/hook", "", {}, "{}", "127.0.0.1")
+    for target in ("http://127.0.0.1:notaport/hook", "http://127.0.0.1:70000/hook"):
+        # urlsplit() accepts both; only .port rejects them, and without the
+        # check the failure surfaced as an opaque "replay failed".
+        result = replay(record, target)
+        assert result["ok"] is False
+        assert result["status"] == 0
+        assert result["body"] == "target must be http(s)"
 
 
 def test_replay_endpoint_audits_a_malformed_target() -> None:

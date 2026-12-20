@@ -355,6 +355,9 @@ def replay(
 ) -> dict[str, Any]:
     try:
         parsed = urlparse(target)
+        # urlsplit() accepts a non-numeric or out-of-range port; only .port
+        # raises, and such a target can never be reached.
+        _ = parsed.port
     except ValueError:
         # An unbalanced IPv6 bracket (http://[::1) raises instead of parsing.
         return {"ok": False, "status": 0, "headers": {}, "body": "target must be http(s)"}
