@@ -2623,3 +2623,14 @@ def test_repeated_request_headers_are_combined() -> None:
     headers = client.get("/api/bins/demo").json()["requests"][0]["headers"]
     assert headers["x-a"] == "one, two"
     assert headers["cookie"] == "a=1; b=2"
+
+
+def test_data_file_persists_a_bin_created_by_ensure_bin(tmp_path) -> None:
+    # ensure_bin was the one mutator JsonFileStore did not override: the bin
+    # stayed in memory and the next create_bin saw it and skipped the save.
+    path = tmp_path / "store.json"
+    store = JsonFileStore(path)
+    assert store.ensure_bin("demo") == ("demo", True)
+    assert JsonFileStore(path).bins() == ["demo"]
+    assert store.create_bin("demo") == "demo"
+    assert JsonFileStore(path).bins() == ["demo"]
