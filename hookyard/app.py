@@ -760,6 +760,9 @@ def create_app(
             return SafeJSONResponse({"error": "target is too long"}, status_code=400)
         try:
             parsed = urlparse(resolved)
+            # urlsplit() accepts a non-numeric or out-of-range port; only .port
+            # raises, and a curl command with such a URL can never work.
+            _ = parsed.port
         except ValueError:
             # A malformed IPv6 literal raises instead of returning a URL.
             return SafeJSONResponse({"error": "target must be an http(s) URL"}, status_code=400)
