@@ -5,6 +5,16 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.12.13] - 2026-12-20
+
+A data-integrity patch. Retention no longer leaves a pruned bin's unparseable records behind for a later bin that reuses its name.
+
+Related: [#313 - fix: drop a pruned bin's unparsed records](https://github.com/KodYazicam/hookyard/pull/313).
+
+### Fixed
+
+- `JsonFileStore` keeps data-file entries it cannot parse and writes them back on save, but a bin removed by retention left its entries in memory. A bin that later reused the name silently received the deleted bin's records. Pruning now drops them with the bin. ([#313](https://github.com/KodYazicam/hookyard/pull/313), closes [#312](https://github.com/KodYazicam/hookyard/issues/312))
+
 ## [1.12.12] - 2026-12-20
 
 A robustness patch. Every member of a multi-member gzip response is decoded, an archive can no longer be written in a form its own importer rejects, and four edge cases now report a clear result instead of failing obscurely.
