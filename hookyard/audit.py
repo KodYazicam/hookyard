@@ -25,6 +25,8 @@ REPLAY_RATE_LIMIT_ENV = "HOOKYARD_REPLAY_RATE_LIMIT"
 DEFAULT_REPLAY_RATE_LIMIT = 10
 RATE_LIMIT_WINDOW_SECONDS = 60.0
 AUDIT_BUFFER_SIZE = 200
+# The longest DNS name (RFC 1035); a longer host can never resolve.
+MAX_HOST_CHARS = 253
 
 
 def _checked_limit(value: int, label: str) -> int:
@@ -48,9 +50,14 @@ def resolve_replay_rate_limit(limit: int | None = None) -> int:
 
 
 def _target_host(target: str) -> str:
-    """Return only the host name of a replay target (never the full URL)."""
+    """Return only the host name of a replay target (never the full URL).
+
+    Capped to the longest possible DNS name: the ring buffer is bounded, and
+    a target inside the API body cap could otherwise park megabytes in every
+    entry (200 entries of a 16 MB host).
+    """
     try:
-        return (urlparse(target).hostname or "").lower()
+        return (urlparse(target).hostname or "").lower()[:MAX_HOST_CHARS]
     except ValueError:
         return ""
 

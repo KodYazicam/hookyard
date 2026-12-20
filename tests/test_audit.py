@@ -133,6 +133,12 @@ def test_limiter_and_audit_reject_invalid_settings() -> None:
     assert audit._target_host("http://[::1") == ""
 
 
+def test_audit_host_is_capped_to_a_dns_name() -> None:
+    trail = audit.ReplayAudit()
+    entry = trail.record("demo", "http://" + "a" * 1_000_000 + "/", 0)
+    assert len(entry["host"]) == 253
+
+
 def test_audit_entry_is_metadata_only(caplog: pytest.LogCaptureFixture) -> None:
     trail = audit.ReplayAudit()
     target = "http://user:pass@127.0.0.1:3000/hook/secret?token=abc"
