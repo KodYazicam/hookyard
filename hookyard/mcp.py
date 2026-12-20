@@ -379,6 +379,24 @@ def import_bin(
     }
 
 
+def _json_safe(value: Any) -> Any:
+    """Replace lone surrogates so a tool result can be serialized as JSON.
+
+    A data file can hold a bin id with a lone surrogate (argv and environ
+    decode invalid bytes with surrogateescape). The MCP SDK serializes tool
+    results with pydantic-core, which refuses surrogates: the agent would get
+    an UnexpectedToolError after the mutation was already persisted. The HTTP
+    API already sanitizes the same way (SafeJSONResponse, errors="replace").
+    """
+    if isinstance(value, str):
+        return value.encode("utf-8", errors="replace").decode("utf-8")
+    if isinstance(value, dict):
+        return {_json_safe(key): _json_safe(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_json_safe(item) for item in value]
+    return value
+
+
 def prune_bins(dry_run: bool = False) -> dict[str, Any]:
     """Apply HOOKYARD_MAX_BINS/HOOKYARD_MAX_AGE_DAYS to HOOKYARD_DATA_FILE.
 
@@ -390,7 +408,7 @@ def prune_bins(dry_run: bool = False) -> dict[str, Any]:
     path = _archive_data_file(purpose="prune_bins")
     try:
         max_bins, max_age_days = resolve_retention()
-        return prune_data_file(
+        result = prune_data_file(
             path,
             max_bins=max_bins,
             max_age_days=max_age_days,
@@ -398,6 +416,9 @@ def prune_bins(dry_run: bool = False) -> dict[str, Any]:
         )
     except (OSError, ValueError) as error:
         raise RuntimeError(str(error)) from error
+    # Bin ids come from the data file verbatim: a surrogate must not reach
+    # the SDK serializer after the prune has already been persisted.
+    return _json_safe(result)
 
 
 def suggest_replay(bin_id: str, request_id: str) -> dict[str, Any]:
