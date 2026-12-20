@@ -319,6 +319,31 @@ def _replay_opener(allow_remote: bool) -> urllib.request.OpenerDirector:
     )
 
 
+def _decompress_all(payload: bytes, wbits: int) -> bytes:
+    """Decode every concatenated compressed member, bounded to MAX_RESPONSE_BODY.
+
+    ``zlib.decompressobj`` stops at the end of one member and keeps the rest in
+    ``unused_data``: a gzip body sent as several members (valid gzip) was
+    truncated to its first member. Decode member after member until the input
+    is spent or the output cap is reached.
+    """
+    output = bytearray()
+    remaining = payload
+    while remaining and len(output) < MAX_RESPONSE_BODY:
+        decoder = zlib.decompressobj(wbits)
+        output += decoder.decompress(remaining, MAX_RESPONSE_BODY - len(output))
+        if len(output) >= MAX_RESPONSE_BODY:
+            break
+        if not decoder.eof:
+            # A truncated member is a corrupt stream like any other.
+            raise zlib.error("incomplete compressed stream")
+        if decoder.unused_data == remaining:
+            # A degenerate member that consumed nothing: stop, do not loop.
+            break
+        remaining = decoder.unused_data
+    return bytes(output)
+
+
 def _decode_content(payload: bytes, encoding: str | None) -> bytes:
     """Decode a compressed response body, bounded to MAX_RESPONSE_BODY.
 
@@ -327,23 +352,21 @@ def _decode_content(payload: bytes, encoding: str | None) -> bytes:
     """
     coding = (encoding or "").strip().lower()
     if coding in {"gzip", "x-gzip"}:
-        wbits = 16 + zlib.MAX_WBITS
-    elif coding == "deflate":
-        wbits = zlib.MAX_WBITS
-    else:
-        return payload
-    try:
-        # max_length bounds the output, so a decompression bomb cannot grow
-        # past what a plain response would have been allowed to return.
-        return zlib.decompressobj(wbits).decompress(payload, MAX_RESPONSE_BODY)
-    except zlib.error:
-        if coding != "deflate":
+        try:
+            return _decompress_all(payload, 16 + zlib.MAX_WBITS)
+        except zlib.error:
             return payload
-    try:
-        # Some servers send raw deflate without the zlib wrapper.
-        return zlib.decompressobj(-zlib.MAX_WBITS).decompress(payload, MAX_RESPONSE_BODY)
-    except zlib.error:
-        return payload
+    if coding == "deflate":
+        try:
+            return _decompress_all(payload, zlib.MAX_WBITS)
+        except zlib.error:
+            pass
+        try:
+            # Some servers send raw deflate without the zlib wrapper.
+            return _decompress_all(payload, -zlib.MAX_WBITS)
+        except zlib.error:
+            return payload
+    return payload
 
 
 def replay(
