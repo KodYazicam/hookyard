@@ -867,3 +867,27 @@ def test_mcp_prune_bins_dry_run_does_not_create_a_missing_file(
     assert result["removed"] == 0
     assert not path.exists()
     assert not path.parent.exists()
+
+
+def test_mcp_prune_bins_sanitizes_a_surrogate_bin_id(
+    tmp_path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "store.json"
+    store = JsonFileStore(path)
+    # argv and environ decode invalid bytes with surrogateescape, so a bin id
+    # in the data file can carry a lone surrogate.
+    for offset, bin_id in enumerate(("old\ud800", "new")):
+        record = new_record(bin_id, "POST", "/hook", "", {}, "{}", "127.0.0.1")
+        record.created_at = 1_000.0 + offset
+        store.add(record)
+    monkeypatch.setenv("HOOKYARD_DATA_FILE", str(path))
+    monkeypatch.setenv("HOOKYARD_MAX_BINS", "1")
+    monkeypatch.delenv("HOOKYARD_MAX_AGE_DAYS", raising=False)
+
+    result = mcp.prune_bins(dry_run=True)
+    # errors="replace" on encoding substitutes "?", the same sanitization the
+    # API applies in SafeJSONResponse.
+    assert result["bins"] == ["old?"]
+    # The SDK serializes tool results with pydantic-core, which refuses a
+    # lone surrogate: every returned string must encode as UTF-8 strictly.
+    json.dumps(result, ensure_ascii=False).encode("utf-8")
