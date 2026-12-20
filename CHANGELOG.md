@@ -5,6 +5,20 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.12.9] - 2026-12-20
+
+A robustness patch. A deeply nested invalid body answers 422 again, export and share read one consistent snapshot, and an empty header survives Copy as cURL.
+
+Related: [#274 - fix: answer a deeply nested invalid API body with 422](https://github.com/KodYazicam/hookyard/pull/274), [#275 - fix: read export and share from one store snapshot](https://github.com/KodYazicam/hookyard/pull/275), [#277 - fix: send an empty header from the curl command](https://github.com/KodYazicam/hookyard/pull/277).
+
+### Fixed
+
+- A deeply nested invalid API body made the validation-error handler recurse as deep as the input, so it raised `RecursionError` and answered `500` - even though the handler exists to keep unrenderable input from becoming a 500. The echoed input is now kept to 50 levels (`...` past that), so the request answers the usual `422`. ([#274](https://github.com/KodYazicam/hookyard/pull/274), closes [#272](https://github.com/KodYazicam/hookyard/issues/272))
+
+- `GET /api/bins/{id}/export` and `/share` read the request count and the records in two lock acquisitions; a capture in between made the document include the new record but silently drop the oldest one, which was still in the store. Both now read `MemoryStore.snapshot(bin)`, one copy of the whole bin under one lock, and share slices its limit from that. ([#275](https://github.com/KodYazicam/hookyard/pull/275), closes [#273](https://github.com/KodYazicam/hookyard/issues/273))
+
+- Copy as cURL rendered a header with an empty value as `-H 'Name: '`, which curl reads as "remove this header", so the captured header never reached the target. An empty or whitespace-only value now uses curl's `-H 'Name;'` form, matching what `hookyard replay` already sends. ([#277](https://github.com/KodYazicam/hookyard/pull/277), closes [#276](https://github.com/KodYazicam/hookyard/issues/276))
+
 ## [1.12.8] - 2026-12-20
 
 A read-limit and URL-validation patch. The API export and share no longer stop at the capture cap, and replay and curl targets with an invalid port are rejected up front.
