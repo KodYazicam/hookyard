@@ -1375,6 +1375,37 @@ def test_origin_allowed(origin: str | None, host: str, expected: bool) -> None:
     assert _origin_allowed(origin, host) is expected
 
 
+def test_a_cross_origin_write_is_refused_without_a_token() -> None:
+    store = MemoryStore()
+    client = TestClient(create_app(store=store), base_url="http://127.0.0.1:4242")
+    headers = {"origin": "http://evil.example"}
+    # A form, no-cors fetch, or beacon POST carries Origin but CORS only hides
+    # the response: the API itself must refuse the write.
+    assert client.post("/api/bins", headers=headers).status_code == 403
+    assert client.delete("/api/bins/demo", headers=headers).status_code == 403
+    assert client.post("/api/bins", headers={"origin": "null"}).status_code == 403
+    assert store.bins() == []
+    # Reads have no side effect and CORS still hides their response.
+    assert client.get("/api/bins", headers=headers).status_code == 200
+    # Catch URLs stay public: a cross-site webhook is the whole point.
+    assert client.post("/b/demo", headers=headers, content=b"{}").status_code == 200
+
+
+def test_same_origin_and_originless_writes_are_accepted() -> None:
+    client = TestClient(create_app(), base_url="http://127.0.0.1:4242")
+    assert client.post("/api/bins", headers={"origin": "http://127.0.0.1:4242"}).status_code == 200
+    # Scripts, the CLI, and the MCP client do not send an Origin.
+    assert client.post("/api/bins").status_code == 200
+
+
+def test_a_proxied_write_checks_origin_against_x_forwarded_host() -> None:
+    client = TestClient(create_app(), base_url="http://127.0.0.1:4242")
+    headers = {"origin": "https://tunnel.example", "x-forwarded-host": "tunnel.example"}
+    assert client.post("/api/bins", headers=headers).status_code == 200
+    headers["x-forwarded-host"] = "other.example"
+    assert client.post("/api/bins", headers=headers).status_code == 403
+
+
 def test_websocket_rejects_a_cross_origin_browser() -> None:
     client = TestClient(create_app())
     for origin in (

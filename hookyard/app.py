@@ -58,6 +58,9 @@ MAX_CURL_TARGET = 4096
 MAX_ERROR_DEPTH = 50
 DEFAULT_LIMIT = 100
 MAX_LIMIT = 500
+# Methods a browser can send cross-site without a CORS preflight are the ones
+# that must not change state: the Origin check below guards every other one.
+SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
 DEFAULT_AUDIT_LIMIT = 50
 # A live-feed client that cannot take one message in this long is dropped:
 # a stalled browser tab must never delay a webhook acknowledgement.
@@ -498,6 +501,15 @@ def create_app(
                 "hostname with <code>--allow-host</code>.</p>"
             )
             return HTMLResponse(html, status_code=403)
+        if path.startswith("/api") and request.method not in SAFE_METHODS:
+            # A browser attaches Origin to every unsafe request, and a form,
+            # fetch(no-cors), or beacon POST reaches the API without CORS
+            # (which only hides the response): without this check any web page
+            # could create bins, import an archive, or trigger a replay on a
+            # tokenless inspector. Non-browser clients send no Origin.
+            origin_host = request.headers.get("x-forwarded-host") or request.headers.get("host", "")
+            if not _origin_allowed(request.headers.get("origin"), origin_host):
+                return SafeJSONResponse({"error": "cross-origin request refused"}, status_code=403)
         if not _token_ok(request, token):
             if path.startswith(("/api", "/ws")):
                 return SafeJSONResponse({"error": "unauthorized"}, status_code=401)

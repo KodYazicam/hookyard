@@ -661,6 +661,7 @@ app = create_app(secrets={"github": "..."}, allow_remote_replay=False, token="ui
 - The UI, `/api`, and `/ws` only accept a local `Host` (localhost, a single-label or private-use name, or an IP literal) when no token is set, or an explicitly trusted `--allow-host` hostname. A DNS-rebinding page keeps its own public hostname in `Host`, so it cannot read captured webhooks even though its `Origin` matches.
 - Every non-static response is `X-Frame-Options: DENY`, so another page cannot frame the inspector and clickjack its controls.
 - The live WebSocket feed rejects a browser `Origin` that does not match `Host` (or `X-Forwarded-Host` behind a proxy), so a cross-site page cannot read captured webhooks. Non-browser clients that send no `Origin` still connect.
+- Unsafe `/api` requests (anything but GET, HEAD, OPTIONS) are refused with `403` when a browser `Origin` does not match `Host` (or `X-Forwarded-Host`). CORS only hides the response, so without this a form or beacon POST from any web page could create bins, import an archive, or trigger a replay on a tokenless inspector. Non-browser clients send no `Origin` and are unaffected; catch URLs stay public.
 - The uvicorn log redacts `?token=` values (HTTP access lines and WebSocket handshakes), so a UI or API link cannot leak the bearer secret into logs.
 - Replay resolves IPs; metadata stays blocked.
 - The MCP client uses a proxy-free opener for loopback calls, keeps the bearer token on the configured origin across redirects, and caps API responses at 8 MiB.
