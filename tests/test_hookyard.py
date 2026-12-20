@@ -2230,7 +2230,22 @@ def test_data_file_skips_only_invalid_records(tmp_path) -> None:
         json.dumps({"bins": {"demo": [good, {"id": 5}, "nope"]}}),
         encoding="utf-8",
     )
-    assert [row.id for row in JsonFileStore(path).list("demo")] == ["good"]
+    store = JsonFileStore(path)
+    assert [row.id for row in store.list("demo")] == ["good"]
+    # A save writes the skipped entries back instead of deleting them: they
+    # were only unparseable, not discarded by the user.
+    store.pin("demo")
+    saved = json.loads(path.read_text(encoding="utf-8"))
+    assert [
+        item.get("id") if isinstance(item, dict) else item for item in saved["bins"]["demo"]
+    ] == [
+        "good",
+        5,
+        "nope",
+    ]
+    # Clearing the bin is explicit, so the leftovers go with it.
+    store.clear("demo")
+    assert json.loads(path.read_text(encoding="utf-8"))["bins"]["demo"] == []
 
 
 def test_oversized_body_is_rejected_without_storing(monkeypatch) -> None:

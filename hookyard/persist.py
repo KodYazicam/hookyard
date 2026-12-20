@@ -43,6 +43,11 @@ class JsonFileStore(MemoryStore):
         # to run when it no longer matches: another process changed the file
         # and this snapshot would silently erase its changes.
         self._disk_signature: DiskSignature | None = None
+        # Entries of the data file that record_from_dict rejected. They are
+        # skipped for use, but kept and written back on save: rewriting the
+        # file without them would silently delete payloads hookyard only
+        # failed to parse. Cleared or removed with their bin.
+        self._unparsed: dict[str, list[object]] = {}
         self._load()
         self.prune()
 
@@ -141,6 +146,7 @@ class JsonFileStore(MemoryStore):
                 )
         with self._lock:
             loaded: dict[str, list[RequestRecord]] = {}
+            unparsed: dict[str, list[object]] = {}
             for bin_id, records in bins.items():
                 bucket: list[RequestRecord] = []
                 if not isinstance(records, list):
@@ -150,16 +156,20 @@ class JsonFileStore(MemoryStore):
                         f"cannot load data file {self.path}: "
                         f"bin {bin_id!r} must be a list of requests"
                     )
+                skipped: list[object] = []
                 for item in records:
                     try:
                         bucket.append(record_from_dict(str(bin_id), item))
                     except (KeyError, TypeError, ValueError):
-                        continue
+                        skipped.append(item)
                 # Never truncate here: a helper that opens the file with the
                 # default limit must not silently drop records the file still
                 # holds. The cap is applied when a capture is added.
                 loaded[str(bin_id)] = bucket
+                if skipped:
+                    unparsed[str(bin_id)] = skipped
             self._bins = loaded
+            self._unparsed = unparsed
             # A pin for a bin that no longer exists protects nothing; drop it
             # instead of resurrecting it if the same name is created later.
             self._pinned = {item for item in pinned if item in loaded}
@@ -172,10 +182,17 @@ class JsonFileStore(MemoryStore):
         with self._write_lock:
             with self._lock:
                 bins = {bin_id: list(records) for bin_id, records in self._bins.items()}
+                # Entries this store could not parse are written back after
+                # the records: a save must not delete what it only skipped.
+                unparsed = {
+                    bin_id: list(items)
+                    for bin_id, items in self._unparsed.items()
+                    if bin_id in bins
+                }
                 pinned = sorted(self._pinned)
             payload = {
                 "bins": {
-                    bin_id: [record.to_dict() for record in records]
+                    bin_id: [record.to_dict() for record in records] + unparsed.get(bin_id, [])
                     for bin_id, records in bins.items()
                 },
                 "pinned": pinned,
@@ -227,12 +244,17 @@ class JsonFileStore(MemoryStore):
         return changed
 
     def clear(self, bin_id: str) -> int:
+        # Clearing a bin is explicit: its unparseable leftovers go too.
+        with self._lock:
+            had_unparsed = self._unparsed.pop(bin_id, None) is not None
         n = super().clear(bin_id)
-        if n:
+        if n or had_unparsed:
             self._save()
         return n
 
     def remove_bin(self, bin_id: str) -> bool:
+        with self._lock:
+            self._unparsed.pop(bin_id, None)
         removed = super().remove_bin(bin_id)
         if removed:
             self._save()
