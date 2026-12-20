@@ -126,6 +126,14 @@ def test_curl_command_keeps_a_header_on_one_line() -> None:
     assert values == ["x-test: 1  x-evil: injected", "x-nul: a b"]
 
 
+def test_curl_command_sends_a_header_with_an_empty_value() -> None:
+    # curl reads "Name: " as "remove this header"; "Name;" sends it empty.
+    headers = {"x-empty": "", "x-blank": "   ", "x-keep": "v"}
+    parts = shlex.split(curl_command(_record("", headers)))
+    values = [parts[index + 1] for index, part in enumerate(parts) if part == "-H"]
+    assert values == ["x-empty;", "x-blank;", "x-keep: v"]
+
+
 def test_curl_command_nul_body_never_starts_the_format_with_a_dash() -> None:
     # Some printfs parse a format starting with "-" as options (dash:
     # "Illegal option -a") and write nothing, which would pipe an empty body.
