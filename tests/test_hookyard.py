@@ -1133,8 +1133,23 @@ def test_api_answers_422_for_a_deeply_nested_invalid_body() -> None:
     # from the handler itself and answered 500 instead of 422.
     client = TestClient(create_app(), raise_server_exceptions=False)
     body = "[" * 2000 + "]" * 2000
-    res = client.post("/api/bins", content=body, headers={"content-type": "application/json"})
+    # Python 3.10's C JSON scanner counts the nesting against the recursion
+    # limit and FastAPI answers a parse failure with 400 before validation
+    # runs, so the test raised it to reach the handler. 3.12+ parses this at
+    # the default limit; raise it there too instead of depending on the
+    # interpreter's default.
+    previous = sys.getrecursionlimit()
+    sys.setrecursionlimit(max(previous, 10_000))
+    try:
+        res = client.post("/api/bins", content=body, headers={"content-type": "application/json"})
+    finally:
+        sys.setrecursionlimit(previous)
     assert res.status_code == 422
+    # The echo is cut at MAX_ERROR_DEPTH instead of being walked to the end.
+    echoed = res.json()["detail"][0]["input"]
+    while isinstance(echoed, list):
+        echoed = echoed[0]
+    assert echoed == "..."
 
 
 def test_api_limit_filter() -> None:

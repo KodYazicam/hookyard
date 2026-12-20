@@ -160,8 +160,7 @@ def _renderable_errors(errors: Any) -> Any:
             return repr(value)
         if isinstance(value, dict):
             return {
-                str(clean(key, depth + 1)): clean(item, depth + 1)
-                for key, item in value.items()
+                str(clean(key, depth + 1)): clean(item, depth + 1) for key, item in value.items()
             }
         if isinstance(value, (list, tuple)):
             return [clean(item, depth + 1) for item in value]
