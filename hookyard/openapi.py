@@ -262,16 +262,18 @@ def _path_values(
             name = parameter.get("name")
             if not isinstance(name, str) or not name:
                 continue
-            value = _parameter_example(parameter)
+            value = _parameter_example(doc, parameter)
             if value is not None:
                 values[name] = value
     return values
 
 
-def _parameter_example(parameter: dict[str, Any]) -> Any:
+def _parameter_example(doc: dict[str, Any], parameter: dict[str, Any]) -> Any:
     if "example" in parameter and parameter["example"] is not None:
         return parameter["example"]
-    schema = parameter.get("schema")
+    # The schema is often a $ref into components; read through it like the
+    # rest of the document instead of silently leaving {param} in the target.
+    schema = _resolve(doc, parameter.get("schema"))
     if not isinstance(schema, dict):
         return None
     if schema.get("example") is not None:

@@ -346,6 +346,29 @@ def test_path_parameter_example_with_a_surrogate_still_builds_a_target() -> None
     assert found[0].target == "http://127.0.0.1:9/x/%3F"
 
 
+def test_path_parameter_schema_ref_is_resolved() -> None:
+    doc = {
+        "openapi": "3.0.0",
+        "servers": [{"url": "http://127.0.0.1:3000"}],
+        "paths": {
+            "/pets/{id}": {
+                "get": {
+                    "parameters": [
+                        {
+                            "name": "id",
+                            "in": "path",
+                            "required": True,
+                            "schema": {"$ref": "#/components/schemas/Id"},
+                        }
+                    ]
+                }
+            }
+        },
+        "components": {"schemas": {"Id": {"type": "integer", "example": 7}}},
+    }
+    assert operations(doc)[0].target == "http://127.0.0.1:3000/pets/7"
+
+
 def test_schema_examples_reuse_a_ref_for_sibling_properties() -> None:
     doc = spec()
     doc["components"]["schemas"]["Address"] = {
