@@ -614,6 +614,33 @@ def test_mcp_export_and_import_round_trip(tmp_path, monkeypatch: pytest.MonkeyPa
     assert rows[0].signatures == {"github": True}
 
 
+def test_mcp_export_reads_the_bin_in_one_snapshot(
+    tmp_path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    source = tmp_path / "source.json"
+    store = _seed_store(source)
+    store.add(new_record("demo", "GET", "/second", "", {}, "", "127.0.0.1"))
+    monkeypatch.setenv("HOOKYARD_DATA_FILE", str(source))
+
+    real_stats = JsonFileStore.stats
+
+    def stats_with_a_capture_in_between(self, bin_id):
+        count, last = real_stats(self, bin_id)
+        # A capture lands after the count: list(limit=count) would return the
+        # newest rows and drop the oldest request from the archive.
+        self.add(new_record(bin_id, "POST", "/late", "", {}, "late", "127.0.0.1"))
+        return count, last
+
+    monkeypatch.setattr(JsonFileStore, "stats", stats_with_a_capture_in_between)
+
+    archive_path = tmp_path / "demo.json"
+    exported = mcp.export_bin("demo", str(archive_path))
+    assert exported["requests"] == 2
+    payload = json.loads(archive_path.read_text(encoding="utf-8"))
+    # The buggy two-step read loses /hook to the injected capture.
+    assert {row["path"] for row in payload["requests"]} == {"/hook", "/second"}
+
+
 def test_mcp_export_refuses_to_overwrite_the_data_file(
     tmp_path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

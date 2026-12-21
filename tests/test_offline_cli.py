@@ -150,6 +150,71 @@ def test_cli_reads_a_bin_past_the_capture_limit(tmp_path, capsys) -> None:
     assert len(json.loads(capsys.readouterr().out)["requests"]) == 600
 
 
+def _stats_with_a_capture_in_between(monkeypatch) -> None:
+    """Make stats() grow the bin after it counted it.
+
+    ``export``, ``share``, and ``latest``/``oldest`` read a bin as
+    ``stats()`` then ``list(limit=count)``: a capture in between makes the
+    newest ``count`` rows drop the oldest request. A one-snapshot read never
+    calls stats(), so the injected capture simply stays in the bin.
+    """
+    real_stats = JsonFileStore.stats
+
+    def stats(self, bin_id):
+        count, last = real_stats(self, bin_id)
+        self.add(_record(path="/late", body="late"))
+        return count, last
+
+    monkeypatch.setattr(JsonFileStore, "stats", stats)
+
+
+def test_cli_export_reads_the_bin_in_one_snapshot(tmp_path, monkeypatch, capsys) -> None:
+    path = tmp_path / "store.json"
+    store = JsonFileStore(path)
+    store.add(_record(path="/oldest", body="old"))
+    store.add(_record(path="/newest", body="new"))
+    _stats_with_a_capture_in_between(monkeypatch)
+
+    output = tmp_path / "demo.json"
+    assert cli_main(["export", "demo", "--data-file", str(path), "-o", str(output)]) == 0
+    exported = json.loads(output.read_text(encoding="utf-8"))
+    # The buggy two-step read loses /oldest to the injected capture.
+    assert {row["path"] for row in exported["requests"]} == {"/oldest", "/newest"}
+    capsys.readouterr()
+
+
+def test_cli_share_reads_the_bin_in_one_snapshot(tmp_path, monkeypatch, capsys) -> None:
+    path = tmp_path / "store.json"
+    store = JsonFileStore(path)
+    store.add(_record(path="/oldest", body="old"))
+    store.add(_record(path="/newest", body="new"))
+    _stats_with_a_capture_in_between(monkeypatch)
+
+    output = tmp_path / "demo.html"
+    assert cli_main(["share", "demo", "--data-file", str(path), "-o", str(output)]) == 0
+    page = output.read_text(encoding="utf-8")
+    # The buggy two-step read loses /oldest to the injected capture.
+    assert "/oldest" in page
+    assert "/newest" in page
+    capsys.readouterr()
+
+
+def test_resolve_request_reads_the_bin_in_one_snapshot(tmp_path, monkeypatch) -> None:
+    from hookyard.cli import _resolve_request
+
+    path = tmp_path / "store.json"
+    store = JsonFileStore(path)
+    oldest = replace(_record(path="/oldest"), created_at=1.0)
+    newest = replace(_record(path="/newest"), created_at=2.0)
+    store.add(oldest)
+    store.add(newest)
+    _stats_with_a_capture_in_between(monkeypatch)
+
+    resolved = _resolve_request(store, "demo", "oldest")
+    assert resolved is not None
+    assert resolved.id == oldest.id
+
+
 def test_cli_list_filters_by_text_and_method(tmp_path, capsys) -> None:
     path = tmp_path / "store.json"
     store = JsonFileStore(path)
