@@ -467,9 +467,12 @@ hookyard mcp
 | `replay_request` | Replay to a target or preset. Only with `HOOKYARD_MCP_ALLOW_REPLAY=1`; shares the inspector's rate limiter and audit. |
 
 `import_bin` and `prune_bins` write directly to `HOOKYARD_DATA_FILE`. Avoid
-writing while another inspector is actively capturing to the same file, or the
-last writer wins. `pin_bin` and `purge_bin` go through the running inspector
-instead, so they do not have that race.
+writing while another inspector is actively capturing to the same file: each
+writer remembers the file it read and refuses to replace one that changed in
+the meantime (`changed on disk since it was loaded`), so one of the two sides
+fails loudly instead of erasing the other's changes - but it still fails.
+`pin_bin` and `purge_bin` go through the running inspector instead, so they do
+not have that race.
 
 Example client configuration:
 
