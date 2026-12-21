@@ -128,6 +128,11 @@ def curl_command(
     parts.extend(_header_args(record.headers, redact_sensitive=redact_sensitive))
     prefix = ""
     if record.body:
+        if not any(str(key).lower() == "content-type" for key in record.headers):
+            # curl adds a default Content-Type to every --data* request. The
+            # capture sent none, so suppress it with the empty form instead of
+            # letting the replayed request carry a header the original did not.
+            parts.extend(["-H", shlex.quote("Content-Type:")])
         if "\x00" in record.body:
             # A shell cannot put NUL into an argument: pipe the exact bytes
             # into curl's stdin instead of sending a truncated body.
