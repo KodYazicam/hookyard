@@ -325,8 +325,9 @@ def export_bin(
         raise RuntimeError(str(error)) from error
     if bin_id not in store.bins():
         raise RuntimeError(f"bin {bin_id!r} not found in {path}")
-    count, _ = store.stats(bin_id)
-    records = store.list(bin_id, limit=count)
+    # One snapshot: a count read separately could drop the oldest request
+    # from the archive when a capture lands in between.
+    records = store.snapshot(bin_id)
     try:
         write_archive(output, bin_id, records)
     except ArchiveError as error:
