@@ -5,6 +5,16 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.12.19] - 2026-12-21
+
+A curl-fidelity patch. Copy as cURL no longer sends a Content-Type the captured request did not have.
+
+Related: [#329 - fix: keep curl from adding a Content-Type the capture did not send](https://github.com/KodYazicam/hookyard/pull/329).
+
+### Fixed
+
+- The generated curl command forwarded the captured headers and then sent the body with `--data-raw` (or `--data-binary @-`), and curl adds `Content-Type: application/x-www-form-urlencoded` to every `--data*` request that has none. A capture that arrived without a Content-Type replayed with one, so a server that dispatches on the media type saw a different request than the captured webhook. The command now appends `-H 'Content-Type:'` (the empty form removes curl's automatic header) when the capture has a body and no Content-Type of its own; a captured value, empty included, is untouched. ([#329](https://github.com/KodYazicam/hookyard/pull/329), closes [#328](https://github.com/KodYazicam/hookyard/issues/328))
+
 ## [1.12.18] - 2026-12-21
 
 A read-consistency patch. Exporting or sharing a bin while webhooks arrive no longer drops its oldest request.
