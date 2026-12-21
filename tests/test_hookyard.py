@@ -62,6 +62,55 @@ def _signing_secret(raw: bytes = b"hookyard-test-key") -> str:
     return "whsec_" + base64.b64encode(raw).decode()
 
 
+def _raw_query_request(
+    app,
+    path: str,
+    query: bytes,
+    *,
+    method: str = "POST",
+) -> tuple[int, bytes]:
+    """Send one request with a raw query string httpx cannot spell.
+
+    A client URL is text, but the query string on the wire is bytes: only a
+    direct ASGI call can carry a byte that is not UTF-8.
+    """
+    messages: list[dict] = []
+    sent = False
+
+    async def receive() -> dict:
+        nonlocal sent
+        if not sent:
+            sent = True
+            return {"type": "http.request", "body": b"", "more_body": False}
+        return {"type": "http.disconnect"}
+
+    async def send(message: dict) -> None:
+        messages.append(message)
+
+    scope = {
+        "type": "http",
+        "asgi": {"version": "3.0", "spec_version": "2.3"},
+        "http_version": "1.1",
+        "method": method,
+        "scheme": "http",
+        "path": path,
+        "raw_path": path.encode(),
+        "query_string": query,
+        "root_path": "",
+        "headers": [(b"host", b"127.0.0.1:4242")],
+        "server": ("127.0.0.1", 4242),
+        "client": ("127.0.0.1", 5555),
+    }
+    asyncio.run(app(scope, receive, send))
+    status = next(
+        message["status"] for message in messages if message["type"] == "http.response.start"
+    )
+    body = b"".join(
+        message.get("body", b"") for message in messages if message["type"] == "http.response.body"
+    )
+    return status, body
+
+
 def test_github_signature() -> None:
     body = b'{"ok":true}'
     secret = "s3cret"
@@ -1064,6 +1113,18 @@ def test_catch_keeps_the_url_path_separate_from_a_path_query_parameter() -> None
     assert [record.query for record in records] == ["path=/other", "path=/admin"]
 
 
+def test_catch_captures_a_non_utf8_query_string() -> None:
+    # The query string is raw bytes on the wire; a vendor can send any byte.
+    # request.url decoded it as UTF-8 strictly and answered 500 without
+    # capturing anything.
+    app = create_app()
+    status, _body = _raw_query_request(app, "/b/demo", b"q=\xff")
+    assert status == 200
+    record = app.state.store.list("demo")[0]
+    # Decoded like the body: the invalid byte becomes U+FFFD.
+    assert record.query == "q=\ufffd"
+
+
 def test_store_filters_before_limit() -> None:
     store = MemoryStore(limit=10)
     bin_id = store.create_bin("demo")
@@ -1317,6 +1378,14 @@ def test_ordinary_tokens_are_remembered_in_a_cookie() -> None:
     assert "hookyard_token" in response.headers["set-cookie"]
     # The cookie keeps the UI unlocked once the query string is gone.
     assert client.get("/api/bins").status_code == 200
+
+
+def test_a_token_request_with_a_non_utf8_query_byte_still_sets_the_cookie() -> None:
+    # The token matches, but the same query carries one non-UTF-8 byte:
+    # request.url.scheme used to decode the whole query and answer 500.
+    app = create_app(token="s3cret")
+    status, _body = _raw_query_request(app, "/", b"token=s3cret&x=\xff", method="GET")
+    assert status == 200
 
 
 def test_sensitive_responses_are_not_cacheable() -> None:

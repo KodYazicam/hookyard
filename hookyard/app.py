@@ -538,7 +538,10 @@ def create_app(
                 samesite="lax",
                 # Behind the usual tunnel the UI is HTTPS: never let the
                 # browser send this cookie over plain HTTP to the same host.
-                secure=request.url.scheme == "https",
+                # scope["scheme"], not request.url: building the URL decodes the
+                # whole query string as UTF-8 and would answer one non-UTF-8 byte
+                # with a 500 even though the token itself matched.
+                secure=request.scope.get("scheme") == "https",
             )
         return response
 
@@ -998,7 +1001,10 @@ def create_app(
             bin_id=bin_id,
             method=request.method,
             path="/" + path if path else "/",
-            query=str(request.url.query),
+            # The query string arrives as raw bytes: decode it like the body.
+            # request.url decodes it as UTF-8 strictly, so one non-UTF-8 byte
+            # answered a vendor's webhook with a 500 instead of capturing it.
+            query=request.scope.get("query_string", b"").decode("utf-8", errors="replace"),
             headers=headers,
             body=body.decode("utf-8", errors="replace"),
             remote=request.client.host if request.client else "",
