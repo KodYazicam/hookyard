@@ -5,6 +5,20 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.12.16] - 2026-12-21
+
+A UI patch. The inspector's page now works when it is served under a path prefix, and the README no longer promises last-writer-wins for the data file.
+
+Related: [#321 - fix: carry the root path into the UI URLs](https://github.com/KodYazicam/hookyard/pull/321), [#323 - docs: describe the data-file conflict instead of last-writer-wins](https://github.com/KodYazicam/hookyard/pull/323).
+
+### Fixed
+
+- The UI ignored a mount prefix (ASGI `root_path`): the template and script used absolute `/static` and `/api` URLs and built the feed and catch URLs from the origin alone, so a subpath deployment loaded the page without CSS/JS, 404ed every API call, and never connected the live feed. The index route injects the prefix into the template, and app.js reads it from a meta tag for every URL it builds. ([#321](https://github.com/KodYazicam/hookyard/pull/321), closes [#320](https://github.com/KodYazicam/hookyard/issues/320))
+
+### Changed
+
+- The MCP section of the README described concurrent data-file writes as last-writer-wins. The data file carries a disk signature, so one of the writers fails loudly instead of erasing the other's changes; the text now matches the code and the Troubleshooting entry. ([#323](https://github.com/KodYazicam/hookyard/pull/323), closes [#322](https://github.com/KodYazicam/hookyard/issues/322))
+
 ## [1.12.15] - 2026-12-20
 
 A subpath-deployment patch. Prefix checks now match the path the router matches, so `--root-path` can no longer skip the API token or break catch URLs.
