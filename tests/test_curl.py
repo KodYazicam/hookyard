@@ -63,7 +63,9 @@ def test_curl_command_skips_hop_by_hop_headers() -> None:
     }
     parts = shlex.split(curl_command(_record("abc", headers)))
     header_values = [parts[index + 1] for index, part in enumerate(parts) if part == "-H"]
-    assert header_values == ["X-Keep: yes"]
+    # The command also suppresses curl's automatic Content-Type (the capture
+    # has none); that is not one of the captured headers under test here.
+    assert [value for value in header_values if value != "Content-Type:"] == ["X-Keep: yes"]
 
 
 def test_curl_command_redacts_sensitive_headers_on_request() -> None:
@@ -139,6 +141,33 @@ def test_curl_command_nul_body_never_starts_the_format_with_a_dash() -> None:
     # "Illegal option -a") and write nothing, which would pipe an empty body.
     command = curl_command(_record("-\x00b"), DEFAULT_TARGET)
     assert command.startswith("printf '\\055")
+
+
+def test_curl_command_suppresses_the_content_type_curl_would_add() -> None:
+    # curl adds application/x-www-form-urlencoded to every --data* request;
+    # the capture carried no Content-Type, so the command must suppress it
+    # ("Content-Type:" removes curl's automatic header) to stay faithful.
+    parts = shlex.split(curl_command(_record("hello")))
+    values = [parts[index + 1] for index, part in enumerate(parts) if part == "-H"]
+    assert values == ["Content-Type:"]
+    assert parts[parts.index("--data-raw") + 1] == "hello"
+
+
+def test_curl_command_keeps_a_captured_content_type() -> None:
+    # An explicit header - even an empty one - is the capture's, not curl's.
+    headers = {"Content-Type": "text/plain"}
+    parts = shlex.split(curl_command(_record("hello", headers)))
+    values = [parts[index + 1] for index, part in enumerate(parts) if part == "-H"]
+    assert values == ["Content-Type: text/plain"]
+
+    empty = shlex.split(curl_command(_record("hello", {"content-type": ""})))
+    values = [empty[index + 1] for index, part in enumerate(empty) if part == "-H"]
+    assert values == ["content-type;"]
+
+
+def test_curl_command_adds_no_content_type_without_a_body() -> None:
+    parts = shlex.split(curl_command(_record(""), DEFAULT_TARGET))
+    assert "-H" not in parts
 
 
 @pytest.mark.skipif(shutil.which("sh") is None, reason="needs a POSIX shell")
