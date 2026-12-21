@@ -6,6 +6,7 @@ import ipaddress
 import json
 import math
 import re
+from html import escape as html_escape
 from pathlib import Path
 from typing import Annotated, Any
 from urllib.parse import urlparse, urlsplit
@@ -562,9 +563,14 @@ def create_app(
         return response
 
     @app.get("/", response_class=HTMLResponse)
-    async def index() -> HTMLResponse:
-        html = (TEMPLATES / "index.html").read_text(encoding="utf-8")
-        return HTMLResponse(html)
+    async def index(request: Request) -> HTMLResponse:
+        # The UI's asset and API URLs are absolute, so a browser underneath a
+        # mount prefix (root_path) would address them outside the mount. The
+        # prefix is injected into the template, and app.js reads it back from
+        # the meta tag for the URLs it builds itself.
+        root = request.scope.get("root_path", "").rstrip("/")
+        template = (TEMPLATES / "index.html").read_text(encoding="utf-8")
+        return HTMLResponse(template.replace("{{ROOT}}", html_escape(root, quote=True)))
 
     @app.get("/health")
     async def health() -> dict[str, str]:
