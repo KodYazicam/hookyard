@@ -5,6 +5,16 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.12.17] - 2026-12-21
+
+A replay-hardening patch. A zone suffix can no longer hide a metadata address from the SSRF block.
+
+Related: [#325 - fix: classify an IPv6 zone-scoped metadata address as metadata](https://github.com/KodYazicam/hookyard/pull/325).
+
+### Fixed
+
+- `IPv6Address` equality and hashing include the zone/scope id, so `fd00:ec2::254%eth0` was not in the metadata set; the ULA range then counted as private and replay allowed it in every mode, even without `--allow-remote-replay`. `_ip_is_blocked()` now classifies the bare address, so a zone suffix cannot hide a metadata address. ([#325](https://github.com/KodYazicam/hookyard/pull/325), closes [#324](https://github.com/KodYazicam/hookyard/issues/324))
+
 ## [1.12.16] - 2026-12-21
 
 A UI patch. The inspector's page now works when it is served under a path prefix, and the README no longer promises last-writer-wins for the data file.
