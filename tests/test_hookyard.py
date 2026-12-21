@@ -460,6 +460,16 @@ def test_host_allowed_blocks_metadata_addresses_in_every_mode() -> None:
             assert not ok, (host, allow_remote, reason)
 
 
+def test_host_allowed_blocks_metadata_addresses_with_a_zone_id() -> None:
+    # A zone suffix names the interface, not another address, but IPv6Address
+    # equality keeps it: fd00:ec2::254%eth0 was not in the metadata set and the
+    # ULA then passed as private, in every mode.
+    for host in ("fd00:ec2::254%eth0", "fd20:ce::254%1"):
+        for allow_remote in (False, True):
+            ok, reason = host_allowed(host, allow_remote)
+            assert not ok, (host, allow_remote, reason)
+
+
 def test_host_allowed_blocks_metadata_hidden_in_isatap() -> None:
     host = "2606:4700::5efe:a9fe:a9fe"  # ISATAP wrapping 169.254.169.254
     ok, reason = host_allowed(host, True)

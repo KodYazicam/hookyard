@@ -92,6 +92,12 @@ def _embedded_ipv4(ip: ipaddress.IPv6Address) -> ipaddress.IPv4Address | None:
 
 
 def _ip_is_blocked(ip: ipaddress.IPv4Address | ipaddress.IPv6Address, allow_remote: bool) -> bool:
+    if getattr(ip, "scope_id", None) is not None:
+        # A zone suffix names the interface, not another address, but
+        # IPv6Address equality and hashing keep it: fd00:ec2::254%eth0 is not
+        # in the metadata set and its ULA range then passes as private.
+        # Classify the bare address.
+        ip = ipaddress.IPv6Address(int(ip))
     mapped = getattr(ip, "ipv4_mapped", None)
     if mapped is not None:
         return _ip_is_blocked(mapped, allow_remote)
