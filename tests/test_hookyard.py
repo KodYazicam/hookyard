@@ -1444,6 +1444,29 @@ def test_a_catch_prefix_root_path_cannot_skip_api_auth() -> None:
     assert client.post("/b/api/bins", params={"token": "secret"}).status_code == 200
 
 
+def test_the_ui_urls_follow_a_root_path() -> None:
+    # The browser addresses the UI through the mount prefix, so every URL the
+    # page uses must carry it. The template is rendered with the prefix, and
+    # app.js reads it back from the meta tag for the URLs it builds itself.
+    client = TestClient(create_app(), base_url="http://127.0.0.1:4242", root_path="/hookyard")
+    page = client.get("/hookyard/")
+    assert page.status_code == 200
+    assert '<meta name="hookyard-root" content="/hookyard">' in page.text
+    assert 'href="/hookyard/static/app.css"' in page.text
+    assert 'src="/hookyard/static/app.js"' in page.text
+    # The prefixed asset is really served through the mount...
+    script = client.get("/hookyard/static/app.js")
+    assert script.status_code == 200
+    # ...and no API call in the script may bypass the prefix.
+    assert 'fetch("/api' not in script.text
+    assert "fetch(`/api" not in script.text
+    # A plain deployment keeps the unprefixed URLs.
+    plain = TestClient(create_app(), base_url="http://127.0.0.1:4242").get("/")
+    assert '<meta name="hookyard-root" content="">' in plain.text
+    assert 'href="/static/app.css"' in plain.text
+    assert 'src="/static/app.js"' in plain.text
+
+
 def test_websocket_rejects_a_cross_origin_browser() -> None:
     client = TestClient(create_app())
     for origin in (

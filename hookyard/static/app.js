@@ -8,6 +8,18 @@ const emptyEl = document.getElementById("empty");
 const pinEl = document.getElementById("pin");
 const feedEl = document.getElementById("feed");
 
+// The inspector can be served under a path prefix (an ASGI root_path from a
+// mount or a reverse proxy). Every URL this page builds must carry it, or the
+// browser addresses the parent application instead. The server injects it into
+// the meta tag; the plain deployment gets an empty prefix.
+const ROOT = (
+  (document.querySelector('meta[name="hookyard-root"]') || {}).content || ""
+).replace(/\/+$/, "");
+
+function rooted(path) {
+  return ROOT + path;
+}
+
 const LIST_PAGE = 100;
 const LIST_MAX = 500;
 
@@ -37,11 +49,11 @@ function wsUrl() {
   const params = new URLSearchParams(location.search);
   const token = params.get("token");
   const q = token ? `?token=${encodeURIComponent(token)}` : "";
-  return `${proto}://${location.host}/ws${q}`;
+  return `${proto}://${location.host}${ROOT}/ws${q}`;
 }
 
 function refreshUrl() {
-  urlEl.textContent = `${location.origin}/b/${binId()}`;
+  urlEl.textContent = `${location.origin}${ROOT}/b/${binId()}`;
 }
 
 function formatTime(seconds) {
@@ -72,7 +84,7 @@ function updatePinButton() {
 
 async function loadPins() {
   try {
-    const res = await fetch("/api/bins", { headers: authHeaders() });
+    const res = await fetch(rooted("/api/bins"), { headers: authHeaders() });
     if (!res.ok) return;
     const data = await res.json();
     pinnedBins = new Set(Array.isArray(data.pinned) ? data.pinned : []);
@@ -123,7 +135,7 @@ async function loadBin() {
   }
   const seq = ++loadSeq;
   try {
-    const created = await fetch("/api/bins", {
+    const created = await fetch(rooted("/api/bins"), {
       method: "POST",
       headers: { "content-type": "application/json", ...authHeaders() },
       body: JSON.stringify({ id: binId() }),
@@ -131,7 +143,7 @@ async function loadBin() {
     if (!created.ok) throw new Error(`create bin: HTTP ${created.status}`);
     loadPins();
     const res = await fetch(
-      `/api/bins/${encodeURIComponent(binId())}${filterQuery()}`,
+      rooted(`/api/bins/${encodeURIComponent(binId())}${filterQuery()}`),
       { headers: authHeaders() },
     );
     if (seq !== loadSeq) return;
@@ -198,7 +210,7 @@ async function show(id) {
   let item;
   try {
     const res = await fetch(
-      `/api/bins/${encodeURIComponent(binId())}/${encodeURIComponent(id)}`,
+      rooted(`/api/bins/${encodeURIComponent(binId())}/${encodeURIComponent(id)}`),
       { headers: authHeaders() },
     );
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -266,7 +278,7 @@ async function show(id) {
     const query = params.toString();
     try {
       const res = await fetch(
-        `/api/bins/${encodeURIComponent(binId())}/${encodeURIComponent(id)}/curl${query ? `?${query}` : ""}`,
+        rooted(`/api/bins/${encodeURIComponent(binId())}/${encodeURIComponent(id)}/curl${query ? `?${query}` : ""}`),
         { headers: authHeaders() },
       );
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -285,7 +297,7 @@ async function show(id) {
     if (!window.confirm(`Delete request ${id}? This cannot be undone.`)) return;
     try {
       const res = await fetch(
-        `/api/bins/${encodeURIComponent(binId())}/${encodeURIComponent(id)}`,
+        rooted(`/api/bins/${encodeURIComponent(binId())}/${encodeURIComponent(id)}`),
         { method: "DELETE", headers: authHeaders() },
       );
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -304,7 +316,7 @@ async function show(id) {
     out.textContent = "Replaying…";
     try {
       const res = await fetch(
-        `/api/bins/${encodeURIComponent(binId())}/${encodeURIComponent(id)}/replay`,
+        rooted(`/api/bins/${encodeURIComponent(binId())}/${encodeURIComponent(id)}/replay`),
         {
           method: "POST",
           headers: { "content-type": "application/json", ...authHeaders() },
@@ -353,7 +365,7 @@ function renderPresets() {
 
 async function loadPresets() {
   try {
-    const res = await fetch("/api/presets", { headers: authHeaders() });
+    const res = await fetch(rooted("/api/presets"), { headers: authHeaders() });
     if (!res.ok) return;
     const data = await res.json();
     presets = Array.isArray(data.presets) ? data.presets : [];
@@ -386,7 +398,7 @@ function renderDiffOptions(id) {
     out.classList.remove("error");
     try {
       const res = await fetch(
-        `/api/bins/${encodeURIComponent(binId())}/diff?left=${encodeURIComponent(id)}&right=${encodeURIComponent(select.value)}`,
+        rooted(`/api/bins/${encodeURIComponent(binId())}/diff?left=${encodeURIComponent(id)}&right=${encodeURIComponent(select.value)}`),
         { headers: authHeaders() },
       );
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -402,7 +414,7 @@ async function suggestOpenApi(id) {
   let data;
   try {
     const res = await fetch(
-      `/api/bins/${encodeURIComponent(binId())}/${encodeURIComponent(id)}/openapi`,
+      rooted(`/api/bins/${encodeURIComponent(binId())}/${encodeURIComponent(id)}/openapi`),
       { headers: authHeaders() },
     );
     if (!res.ok) return;
@@ -439,7 +451,7 @@ pinEl.onclick = async () => {
   const pinned = !pinnedBins.has(bin);
   let errorMessage = "";
   try {
-    const res = await fetch(`/api/bins/${encodeURIComponent(bin)}/pin`, {
+    const res = await fetch(rooted(`/api/bins/${encodeURIComponent(bin)}/pin`), {
       method: "PUT",
       headers: { "content-type": "application/json", ...authHeaders() },
       body: JSON.stringify({ pinned }),
@@ -460,7 +472,7 @@ document.getElementById("clear").onclick = async () => {
     return;
   }
   try {
-    const res = await fetch(`/api/bins/${encodeURIComponent(binId())}`, {
+    const res = await fetch(rooted(`/api/bins/${encodeURIComponent(binId())}`), {
       method: "DELETE",
       headers: authHeaders(),
     });
@@ -479,7 +491,7 @@ document.getElementById("remove").onclick = async () => {
     return;
   }
   try {
-    const res = await fetch(`/api/bins/${encodeURIComponent(bin)}?purge=true`, {
+    const res = await fetch(rooted(`/api/bins/${encodeURIComponent(bin)}?purge=true`), {
       method: "DELETE",
       headers: authHeaders(),
     });
@@ -514,7 +526,7 @@ function downloadFile(name, content, type) {
 document.getElementById("export").onclick = async () => {
   const bin = binId();
   try {
-    const res = await fetch(`/api/bins/${encodeURIComponent(bin)}/export`, {
+    const res = await fetch(rooted(`/api/bins/${encodeURIComponent(bin)}/export`), {
       headers: authHeaders(),
     });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -529,7 +541,7 @@ document.getElementById("export").onclick = async () => {
 document.getElementById("share").onclick = async () => {
   const bin = binId();
   try {
-    const res = await fetch(`/api/bins/${encodeURIComponent(bin)}/share`, {
+    const res = await fetch(rooted(`/api/bins/${encodeURIComponent(bin)}/share`), {
       headers: authHeaders(),
     });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -560,7 +572,7 @@ importFileEl.onchange = async () => {
     archiveDocument = text;
   }
   const send = (rename) =>
-    fetch(`/api/bins/import?rename=${rename}`, {
+    fetch(rooted(`/api/bins/import?rename=${rename}`), {
       method: "POST",
       headers: { "content-type": "application/json", ...authHeaders() },
       body: JSON.stringify(archiveDocument),
@@ -629,7 +641,7 @@ function connectFeed() {
     // browser reports as an abnormal 1006 close. Probe the API once to tell a
     // rejected credential from a transient outage instead of retrying forever.
     try {
-      const res = await fetch("/api/bins", { headers: authHeaders() });
+      const res = await fetch(rooted("/api/bins"), { headers: authHeaders() });
       if (res.status === 401) {
         setFeed("down", "feed rejected (check token)");
         return;
