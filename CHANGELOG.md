@@ -5,6 +5,16 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.12.18] - 2026-12-21
+
+A read-consistency patch. Exporting or sharing a bin while webhooks arrive no longer drops its oldest request.
+
+Related: [#327 - fix: read a bin in one snapshot for export, share, and latest/oldest](https://github.com/KodYazicam/hookyard/pull/327).
+
+### Fixed
+
+- `export`, `share`, and the `latest`/`oldest` keywords read a bin as `stats()` and then `list(limit=count)`. A capture between the two calls grew the bin, so the newest `count` rows no longer held the oldest request: archives and share snapshots silently missed it, and `oldest` could resolve to the second-oldest request. All of them (and the MCP `export_bin`) now read one `store.snapshot()`; the HTTP export/share routes already did. ([#327](https://github.com/KodYazicam/hookyard/pull/327), closes [#326](https://github.com/KodYazicam/hookyard/issues/326))
+
 ## [1.12.17] - 2026-12-21
 
 A replay-hardening patch. A zone suffix can no longer hide a metadata address from the SSRF block.
