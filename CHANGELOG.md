@@ -5,6 +5,16 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.12.20] - 2026-12-21
+
+A capture-robustness patch. A webhook whose query string is not UTF-8 is captured instead of answered with 500.
+
+Related: [#331 - fix: capture a webhook whose query string is not UTF-8](https://github.com/KodYazicam/hookyard/pull/331).
+
+### Fixed
+
+- The catch handler stored the query with `str(request.url.query)`, and Starlette decodes the raw query bytes as UTF-8 strictly: one invalid byte raised `UnicodeDecodeError`, so the sender got a 500 and the webhook was lost. The query string is raw bytes on the wire, so it is now decoded like the body (`utf-8`, `errors="replace"`). The token-cookie branch of the auth middleware read `request.url.scheme`, which built the same URL after a successful token match; it now reads `scope["scheme"]`, so a valid token plus one bad byte authenticates and sets the cookie. ([#331](https://github.com/KodYazicam/hookyard/pull/331), closes [#330](https://github.com/KodYazicam/hookyard/issues/330))
+
 ## [1.12.19] - 2026-12-21
 
 A curl-fidelity patch. Copy as cURL no longer sends a Content-Type the captured request did not have.
